@@ -112,3 +112,81 @@ test('a project without phone-capture.sql keeps working',async()=>{
   assert.equal(n,1,'stops asking once the table is known to be missing');
   assert.equal(api.phoneInbox(),'');
 });
+
+// ---- Transfers between the user's own accounts ----
+test('pairs money out and the same amount in from another app as one transfer',()=>{
+  const t=Date.parse('2026-12-10T01:00:00Z');
+  const pairs=parser.findTransferPairs([
+    {id:'out',at:t,amount:50,type:'expense',sourceKey:'maybank'},
+    {id:'in',at:t+60000,amount:50,type:'income',sourceKey:'tng'},
+    {id:'coffee',at:t+30000,amount:8.9,type:'expense',sourceKey:'tng'},
+    {id:'late',at:t+60*60000,amount:20,type:'income',sourceKey:'maybank'},
+    {id:'sameApp',at:t+1000,amount:50,type:'income',sourceKey:'maybank'}
+  ]);
+  assert.deepEqual(pairs,[{outId:'out',inId:'in'}]);
+  assert.deepEqual(parser.findTransferPairs([{id:'a',at:t,amount:50,type:'expense',sourceKey:'maybank'},{id:'b',at:t+20*60000,amount:50,type:'income',sourceKey:'tng'}]),[],'too far apart');
+  assert.deepEqual(parser.findTransferPairs([{id:'a',at:t,amount:50,type:'expense',sourceKey:'maybank'},{id:'b',at:t,amount:50.5,type:'income',sourceKey:'tng'}]),[],'different amount');
+});
+
+const tng={id:id(3),name:'TNG eWallet',type:'ewallet',openingBalance:0};
+const out={id:id(60),source:'MAE',message:'You have transferred RM50.00 to TNG DIGITAL via DuitNow.',received_at:'2026-12-10T02:00:00Z'};
+const into={id:id(61),source:"Touch 'n Go eWallet",message:'You have received RM50.00 from MAYBANK. Reload successful.',received_at:'2026-12-10T02:00:40Z'};
+function inboxApi(rows,calls=[]){
+  return app(async(url,options={})=>{
+    calls.push([options.method||'GET',url]);
+    if(url.includes('/capture_inbox?select='))return json(rows);
+    if(url.includes('/capture_inbox?id=eq.'))return json(null,204);
+    if(url.includes('/finance_records')&&options.method==='POST')return json(null,201);
+    return json([],200,{'Content-Range':'*/0'});
+  });
+}
+
+test('a Maybank debit and a TNG credit are added as one transfer, not spending plus income',async()=>{
+  const calls=[];
+  const api=inboxApi([out,into],calls);
+  api.reset('A',{accounts:[account,tng]});
+  await api.loadCaptures(true);
+  const html=api.phoneInbox();
+  assert.match(html,/Looks like a transfer between your own accounts/);
+  assert.match(html,/Add as transfer/);
+  await api.handleCaptureAction('capture-add-all',null,null);
+  const txs=api.state().data.transactions;
+  assert.equal(txs.length,1);
+  assert.equal(txs[0].type,'transfer');
+  assert.equal(txs[0].amount,50);
+  assert.equal(txs[0].accountId,account.id);
+  assert.equal(txs[0].toAccountId,tng.id);
+  assert.deepEqual([...txs[0].captureIds],[out.id,into.id]);
+  assert.equal(api.state().captures.length,0);
+  await new Promise(r=>setTimeout(r,10));
+  for(const c of [out,into])assert.ok(calls.some(([m,u])=>m==='DELETE'&&u.endsWith('/capture_inbox?id=eq.'+c.id)));
+});
+
+test('both halves of a transfer already added on another device stay hidden',async()=>{
+  const api=inboxApi([out,into]);
+  api.reset('A',{accounts:[account,tng],transactions:[{id:id(9),type:'transfer',amount:50,accountId:account.id,toAccountId:tng.id,category:'Transfer',occurredAt:out.received_at,captureId:out.id,captureIds:[out.id,into.id]}]});
+  await api.loadCaptures(true);
+  assert.equal(api.state().captures.length,0);
+});
+
+test('"Not a transfer" splits the pair back into two items',async()=>{
+  const api=inboxApi([out,into]);
+  api.reset('A',{accounts:[account,tng]});
+  await api.loadCaptures(true);
+  await api.handleCaptureAction('capture-unpair',out.id,{closest:()=>({dataset:{pair:into.id}})});
+  const html=api.phoneInbox();
+  assert.doesNotMatch(html,/Looks like a transfer/);
+  assert.equal((html.match(/class="capture-form"/g)||[]).length,2);
+});
+
+test('a single reload notice that names another own account is suggested as a transfer',async()=>{
+  const api=inboxApi([into]);
+  api.reset('A',{accounts:[account,tng]});
+  await api.loadCaptures(true);
+  assert.match(api.phoneInbox(),/<option value="transfer" selected>/);
+  await api.handleCaptureAction('capture-add-all',null,null);
+  const tx=api.state().data.transactions[0];
+  assert.equal(tx.type,'transfer');
+  assert.equal(tx.accountId,account.id,'came from Maybank');
+  assert.equal(tx.toAccountId,tng.id,'into TNG');
+});

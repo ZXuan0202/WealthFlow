@@ -8,7 +8,7 @@
   const BALANCE_BEFORE=/(?:bal(?:ance)?|baki|available|limit|had)\W{0,3}(?:\w+\W{1,3}){0,2}$/i;
   // Words that mean money came IN, or went OUT. The earliest match in the text wins.
   const INCOME=/\b(received|receive|credited|deposit(?:ed)?|refund(?:ed)?|cashback|cash back|incoming|sent you|transferred to you|top[- ]?up received|salary|gaji|terima|diterima|masuk|dikreditkan|kredit)\b/i;
-  const EXPENSE=/\b(paid|pay|payment|spent|spend|debited|deducted|purchase[ds]?|charged|withdrawn|withdrawal|sent|transfer(?:red)? to|duitnow to|card transaction|transaction at|txn at|bayar|bayaran|dibayar|pembelian|ditolak|pengeluaran)\b/i;
+  const EXPENSE=/\b(you(?:'ve| have)? transferred|paid|pay|payment|spent|spend|debited|deducted|purchase[ds]?|charged|withdrawn|withdrawal|sent|transfer(?:red)? to|duitnow to|card transaction|transaction at|txn at|bayar|bayaran|dibayar|pembelian|ditolak|pengeluaran)\b/i;
   // Known apps. Package names and labels are guesses; matching is by substring.
   const SOURCES=[
     [/maybank|mae\b|m2u|maybank2u/i,'Maybank'],
@@ -40,7 +40,7 @@
     ['Food & Drinks',/grab ?food|foodpanda|shopeefood|mcd|mcdonald|kfc|domino|pizza|starbucks|tealive|zus|kopi|coffee|cafe|caf[eé]|restoran|restaurant|nasi|mamak|bakery|chatime|secret recipe|subway|texas|marrybrown|oldtown|food|makan/i],
     ['Groceries',/lotus|tesco|aeon(?! bank)|mydin|giant|jaya grocer|village grocer|99 ?speedmart|speedmart|econsave|nsk|hero market|grocer|pasar|mart\b|kk super|7-?eleven|family ?mart/i],
     ['Transport',/grab(?! ?food)|petronas|shell|petron|caltex|\bbhp\b|parking|parkir|toll|plus mal|rapid ?kl|\blrt\b|\bmrt\b|ktm|airasia ride|maxim|indrive|setel/i],
-    ['Bills & Utilities',/\btnb\b|tenaga|unifi|tm ?net|maxis|celcom|digi|u ?mobile|yes 4g|air selangor|syabas|indah water|astro|time dotcom|ranhill|sesb|cukai|lhdn|jompay/i],
+    ['Bills & Utilities',/\btnb\b|tenaga|unifi|tm ?net|maxis|celcom|\bdigi\b|u ?mobile|yes 4g|air selangor|syabas|indah water|astro|time dotcom|ranhill|sesb|cukai|lhdn|jompay/i],
     ['Subscriptions',/netflix|spotify|youtube|apple\.com|itunes|google|disney|icloud|chatgpt|openai|anthropic|claude|canva|adobe|microsoft|viu|iqiyi/i],
     ['Shopping',/shopee(?!food| ?pay)|lazada|tiktok shop|zalora|uniqlo|ikea|mr\.? ?diy|watson|guardian|sephora|h&m|zara|decathlon|harvey norman|senheng|courts/i],
     ['Health',/clinic|klinik|hospital|pharmacy|farmasi|caring|alpro|dental|medic/i],
@@ -103,6 +103,28 @@
   }
   // A short, stable key for remembering the category a user picks for a merchant.
   function partyKey(party){return String(party||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,40);}
-  const api={parseCapture,partyKey,sourceLabel};
+  // Words that suggest money moved between the user's own accounts.
+  const TRANSFER_HINT=/\b(top[- ]?up|reload|tambah nilai|transfer(?:red)?|duitnow|fund transfer|pindahan|wallet)\b/i;
+  // Pairs a money-out item with a money-in item for the same amount, from two
+  // different apps, close in time: most likely a transfer between the user's own
+  // accounts (e.g. Maybank to TNG eWallet). Each item is used in one pair at most.
+  // items: [{id, at (ms), amount, type, sourceKey}]. Returns [{outId, inId}].
+  function findTransferPairs(items,windowMs=15*60*1000){
+    const list=(items||[]).filter(x=>x&&x.id&&Number(x.amount)>0&&Number.isFinite(x.at));
+    const outs=list.filter(x=>x.type==='expense'),ins=list.filter(x=>x.type==='income');
+    const options=[];
+    for(const o of outs)for(const i of ins){
+      if(Math.round(o.amount*100)!==Math.round(i.amount*100))continue;
+      if(!o.sourceKey||!i.sourceKey||o.sourceKey===i.sourceKey)continue;
+      const gap=Math.abs(o.at-i.at);if(gap>windowMs)continue;
+      options.push({o,i,gap});
+    }
+    options.sort((a,b)=>a.gap-b.gap);
+    const used=new Set(),pairs=[];
+    for(const {o,i} of options){if(used.has(o.id)||used.has(i.id))continue;used.add(o.id);used.add(i.id);pairs.push({outId:o.id,inId:i.id});}
+    return pairs;
+  }
+  function looksLikeTransfer(text){return TRANSFER_HINT.test(String(text||''));}
+  const api={parseCapture,partyKey,sourceLabel,findTransferPairs,looksLikeTransfer};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.WealthFlowCapture=api;
 })(typeof self!=='undefined'?self:this);

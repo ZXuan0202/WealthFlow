@@ -107,13 +107,13 @@
   let ops=auth?.user?.id?read(userQueueKey(auth.user.id),[]):[];
   if(!Array.isArray(ops))ops=[];
   let syncStatus='local', syncError='', localRevision=0, syncTask=null, flushTask=null, socket=null, wsHeartbeat=null, pollHandle=null;
-  let captures=[], captureDrafts={}, captureSupport=null, captureLoading=false, lastCaptureLoad=0, captureKeyInfo=null, captureKeyLoading=false, newCaptureKey='';
+  let captures=[], captureDrafts={}, captureUnpaired=new Set(), captureSupport=null, captureLoading=false, lastCaptureLoad=0, captureKeyInfo=null, captureKeyLoading=false, newCaptureKey='';
   let billFilter='all', modalKind=null, editingId=null, formTxType='expense', lastCloudPull=0, cloudInit=false;
   booting=!!auth?.access_token;
   const persist=()=>{if(userId())localStorage.setItem(userStorageKey(userId()),JSON.stringify(data));};
   const storeQueue=()=>{if(userId())localStorage.setItem(userQueueKey(userId()),JSON.stringify(ops));};
   const clearCurrentCache=id=>{if(id){localStorage.removeItem(userStorageKey(id));localStorage.removeItem(userQueueKey(id));}};
-  const changeIdentity=next=>{accountEpoch++;captures=[];captureDrafts={};captureSupport=null;lastCaptureLoad=0;captureKeyInfo=null;newCaptureKey='';syncError='';localRevision++;closeRealtime();auth=next;data=next?.user?.id?cleanData(read(userStorageKey(next.user.id),null)):blank();ops=next?.user?.id?read(userQueueKey(next.user.id),[]):[];if(!Array.isArray(ops))ops=[];};
+  const changeIdentity=next=>{accountEpoch++;captures=[];captureDrafts={};captureUnpaired=new Set();captureSupport=null;lastCaptureLoad=0;captureKeyInfo=null;newCaptureKey='';syncError='';localRevision++;closeRealtime();auth=next;data=next?.user?.id?cleanData(read(userStorageKey(next.user.id),null)):blank();ops=next?.user?.id?read(userQueueKey(next.user.id),[]):[];if(!Array.isArray(ops))ops=[];};
   const today=()=>ymd(new Date());
   function dateParts(x){const p=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(x));return Object.fromEntries(p.filter(v=>v.type!=='literal').map(v=>[v.type,v.value]));}
   function ymd(x){const p=dateParts(x);return `${p.year}-${p.month}-${p.day}`;}
@@ -717,14 +717,23 @@
   const CAPTURE_FIELDS='id,source,message,received_at';
   function phoneSettings(){const p=data.settings.phoneCapture;return{accounts:{...(p&&typeof p.accounts==='object'?p.accounts:{})},categories:{...(p&&typeof p.categories==='object'?p.categories:{})}};}
   const captureSourceKey=c=>String(c.source||Capture?.sourceLabel(c.message)||'phone').toLowerCase().slice(0,60);
-  function captureHandled(id){return data.transactions.some(t=>t.captureId===id);}
+  function captureHandled(id){return data.transactions.some(t=>t.captureId===id||(Array.isArray(t.captureIds)&&t.captureIds.includes(id)));}
+  function accountForLabel(label,except=''){
+    label=String(label||'').toLowerCase();if(!label)return '';
+    const aliases={maybank:/maybank|\bmae\b|m2u/i,tng:/tng|touch ?'?n ?go/i,grab:/grab/i}[label];
+    const hit=data.accounts.find(a=>a.id!==except&&a.type!=='investment'&&(aliases?aliases.test(a.name):a.name.toLowerCase().includes(label)));
+    return hit?hit.id:'';
+  }
   function guessCaptureAccount(c,parsed){
     const remembered=phoneSettings().accounts[captureSourceKey(c)];
     if(remembered&&byId('accounts',remembered))return remembered;
-    const label=(parsed.sourceLabel||'').toLowerCase();if(!label)return '';
-    const aliases={maybank:/maybank|\bmae\b|m2u/i,tng:/tng|touch ?'?n ?go/i,grab:/grab/i}[label];
-    const hit=data.accounts.find(a=>a.type!=='investment'&&(aliases?aliases.test(a.name):a.name.toLowerCase().includes(label)));
-    return hit?hit.id:'';
+    return accountForLabel(parsed.sourceLabel);
+  }
+  // A single notification such as "Reload RM50 from Maybank" (in TNG) or "Transfer RM50
+  // to TNG eWallet" (in MAE) names another of the user's own accounts.
+  function ownAccountCounterpart(c,parsed,accountId){
+    if(!Capture||!accountId||!Capture.looksLikeTransfer(c.message))return '';
+    return accountForLabel(Capture.sourceLabel(parsed.party),accountId)||'';
   }
   function captureSuggestion(c){
     const parsed=Capture?Capture.parseCapture(c):{amount:null,type:'expense',party:'',category:'Other',sourceLabel:'',confident:false,note:c.source||'Phone notification'};
@@ -735,16 +744,62 @@
     let category=draft.category||(parsed.party&&learned)||parsed.category;if(!cats.includes(category))category=cats.includes('Other')?'Other':cats[0];
     const accountId=draft.accountId??guessCaptureAccount(c,parsed);
     const amount=draft.amount??(parsed.amount==null?'':String(parsed.amount));
+    // Suggest a transfer when the text names another of the user's own accounts.
+    const other=draft.type?'':ownAccountCounterpart(c,parsed,accountId);
+    if(type==='transfer'||other){
+      const toAccountId=draft.toAccountId??other;
+      // Money in: the named account is where it came from.
+      const [from,to]=!draft.type&&parsed.type==='income'?[toAccountId,accountId]:[accountId,toAccountId];
+      return{parsed,type:'transfer',category:'Transfer',cats:[],accountId:from,toAccountId:to,amount,note:draft.note??transferNote(from,to),ready:parsed.confident&&!!from&&!!to&&from!==to&&Number(amount)>0};
+    }
     return{parsed,type,category,cats,accountId,amount,note:draft.note??parsed.note,ready:parsed.confident&&!!accountId&&Number(amount)>0};
+  }
+  function transferNote(from,to){return from&&to?('Transfer: '+accName(from)+' → '+accName(to)).slice(0,140):'Transfer between my accounts';}
+  // Pairs of phone items that look like one transfer between the user's own accounts:
+  // money out of one app and the same amount into another, close together.
+  function captureTransferPairs(){
+    if(!Capture?.findTransferPairs)return [];
+    const items=captures.filter(c=>!captureUnpaired.has(c.id)&&!captureDrafts[c.id]?.type).map(c=>{
+      const parsed=Capture.parseCapture(c);
+      const account=guessCaptureAccount(c,parsed);
+      return{id:c.id,at:new Date(c.received_at).getTime(),amount:parsed.amount,type:parsed.type,sourceKey:account?'acc:'+account:'src:'+String(parsed.sourceLabel||c.source||'').toLowerCase()};
+    });
+    return Capture.findTransferPairs(items).map(p=>({out:captures.find(c=>c.id===p.outId),in:captures.find(c=>c.id===p.inId)}));
+  }
+  function pairSuggestion(pair){
+    const po=Capture.parseCapture(pair.out),pi=Capture.parseCapture(pair.in);
+    const draft=captureDrafts['pair:'+pair.out.id]||{};
+    const accountId=draft.accountId??guessCaptureAccount(pair.out,po);
+    const toAccountId=draft.toAccountId??guessCaptureAccount(pair.in,pi);
+    const amount=draft.amount??String(po.amount);
+    return{type:'transfer',accountId,toAccountId,amount,note:draft.note??transferNote(accountId,toAccountId),ready:po.confident&&pi.confident&&!!accountId&&!!toAccountId&&accountId!==toAccountId&&Number(amount)>0};
   }
   function phoneInboxNotice(){
     if(!captures.length)return '';
     return `<div class="banner phone-banner">${icon('sparkles')}<span><strong>${captures.length} phone ${captures.length===1?'transaction':'transactions'}</strong> waiting for you to check and add.</span><button class="btn btn-sm btn-ghost banner-right" data-nav="transactions">Review</button></div>`;
   }
+  function captureRawHtml(c,label,warn){
+    return `<div class="capture-raw"><div class="capture-meta">${label||c.source?`<span class="tag">${esc(c.source||label)}</span>`:''}<span class="muted">${formatDate(c.received_at,true)}</span>${warn||''}</div><p>${esc(c.message)}</p></div>`;
+  }
+  function captureFieldsHtml(key,s,withType=true){
+    const k=esc(key),transfer=s.type==='transfer';
+    const typeField=`<div class="form-row"><label class="form-label" for="cap-type-${k}">Type</label><select id="cap-type-${k}" name="type" class="form-input">${[['expense','− Money out'],['income','+ Money in'],['transfer','⇄ Transfer between my accounts']].map(([v,l])=>`<option value="${v}" ${s.type===v?'selected':''}>${l}</option>`).join('')}</select></div>`;
+    const amountField=`<div class="form-row"><label class="form-label" for="cap-amount-${k}">Amount (RM)</label><input id="cap-amount-${k}" name="amount" class="form-input" type="number" inputmode="decimal" min="0.01" step="0.01" required value="${esc(s.amount)}"></div>`;
+    const accountField=`<div class="form-row"><label class="form-label" for="cap-account-${k}">${transfer?'From account':'Account'}</label><select id="cap-account-${k}" name="accountId" class="form-input" required><option value="">Choose account</option>${accountOptions(s.accountId)}</select></div>`;
+    const second=transfer?`<div class="form-row"><label class="form-label" for="cap-to-${k}">To account</label><select id="cap-to-${k}" name="toAccountId" class="form-input" required><option value="">Choose account</option>${accountOptions(s.toAccountId)}</select></div>`:`<div class="form-row"><label class="form-label" for="cap-category-${k}">Category</label><select id="cap-category-${k}" name="category" class="form-input">${s.cats.map(x=>`<option value="${esc(x)}" ${x===s.category?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`;
+    const noteField=`<div class="form-row capture-note"><label class="form-label" for="cap-note-${k}">Note</label><input id="cap-note-${k}" name="note" class="form-input" maxlength="140" value="${esc(s.note)}"></div>`;
+    return `<div class="capture-fields">${withType?typeField:''}${amountField}${accountField}${second}${noteField}</div>`;
+  }
   function phoneInbox(){
     if(!captures.length)return '';
-    const rows=captures.map(c=>({c,s:captureSuggestion(c)}));const ready=rows.filter(r=>r.s.ready).length;
-    return `<section class="quick-entry phone-inbox" aria-label="Transactions from your phone"><div class="quick-heading"><div><div class="quick-kicker">📲 FROM YOUR PHONE</div><h2>${captures.length} to review</h2><p>Check the amount, account and category, then add. Nothing counts until you press Add. Your choices of account and category are remembered for next time.</p></div>${ready>1?button(icon('check')+' Add all '+ready+' ready','capture-add-all','btn-primary btn-sm'):''}</div><div class="capture-list">${rows.map(({c,s})=>`<form class="capture-form" data-id="${esc(c.id)}"><div class="capture-raw"><div class="capture-meta">${s.parsed.sourceLabel||c.source?`<span class="tag">${esc(c.source||s.parsed.sourceLabel)}</span>`:''}<span class="muted">${formatDate(c.received_at,true)}</span>${s.ready?'':'<span class="tag warn">Check details</span>'}</div><p>${esc(c.message)}</p></div><div class="capture-fields"><div class="form-row"><label class="form-label" for="cap-type-${esc(c.id)}">Type</label><select id="cap-type-${esc(c.id)}" name="type" class="form-input"><option value="expense" ${s.type==='expense'?'selected':''}>− Money out</option><option value="income" ${s.type==='income'?'selected':''}>+ Money in</option></select></div><div class="form-row"><label class="form-label" for="cap-amount-${esc(c.id)}">Amount (RM)</label><input id="cap-amount-${esc(c.id)}" name="amount" class="form-input" type="number" inputmode="decimal" min="0.01" step="0.01" required value="${esc(s.amount)}"></div><div class="form-row"><label class="form-label" for="cap-account-${esc(c.id)}">Account</label><select id="cap-account-${esc(c.id)}" name="accountId" class="form-input" required><option value="">Choose account</option>${accountOptions(s.accountId)}</select></div><div class="form-row"><label class="form-label" for="cap-category-${esc(c.id)}">Category</label><select id="cap-category-${esc(c.id)}" name="category" class="form-input">${s.cats.map(x=>`<option value="${esc(x)}" ${x===s.category?'selected':''}>${esc(x)}</option>`).join('')}</select></div><div class="form-row capture-note"><label class="form-label" for="cap-note-${esc(c.id)}">Note</label><input id="cap-note-${esc(c.id)}" name="note" class="form-input" maxlength="140" value="${esc(s.note)}"></div></div><div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}</div></form>`).join('')}</div></section>`;
+    const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
+    const rows=captures.filter(c=>!paired.has(c.id)).map(c=>({c,s:captureSuggestion(c)}));
+    const pairRows=pairs.map(p=>({p,s:pairSuggestion(p)}));
+    const ready=rows.filter(r=>r.s.ready).length+pairRows.filter(r=>r.s.ready).length;
+    const pairHtml=pairRows.map(({p,s})=>{const lo=Capture.parseCapture(p.out),li=Capture.parseCapture(p.in);const key='pair-'+p.out.id;
+      return `<form class="capture-form capture-transfer" data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"><div class="capture-pair-head">${icon('arrow-left-right')}<span><strong>Looks like a transfer between your own accounts.</strong> ${money(lo.amount)} left ${esc(p.out.source||lo.sourceLabel||'one app')} and arrived in ${esc(p.in.source||li.sourceLabel||'another')}. Adding it as one transfer keeps it out of your spending and income.</span></div><div class="capture-pair-raw">${captureRawHtml(p.out,lo.sourceLabel,'<span class="tag">Money out</span>')}${captureRawHtml(p.in,li.sourceLabel,'<span class="tag">Money in</span>')}</div>${captureFieldsHtml(key,{...s,cats:[]},false)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add as transfer</button>${button('Not a transfer','capture-unpair','btn-light btn-sm',`data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"`)}</div></form>`;}).join('');
+    const rowHtml=rows.map(({c,s})=>`<form class="capture-form" data-id="${esc(c.id)}">${captureRawHtml(c,s.parsed.sourceLabel,s.ready?'':'<span class="tag warn">Check details</span>')}${captureFieldsHtml(c.id,s)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}</div></form>`).join('');
+    return `<section class="quick-entry phone-inbox" aria-label="Transactions from your phone"><div class="quick-heading"><div><div class="quick-kicker">📲 FROM YOUR PHONE</div><h2>${captures.length} to review</h2><p>Check the amount, account and category, then add. Nothing counts until you press Add. Your choices of account and category are remembered for next time.</p></div>${ready>1?button(icon('check')+' Add all '+ready+' ready','capture-add-all','btn-primary btn-sm'):''}</div><div class="capture-list">${pairHtml}${rowHtml}</div></section>`;
   }
   async function loadCaptures(force=false){
     if(!Capture||!auth?.access_token||!cloudReady()||captureSupport===false||captureLoading)return;
@@ -759,7 +814,7 @@
       for(const r of fresh)if(captureHandled(r.id))void removeCapture(r.id,true);
       const next=fresh.filter(r=>!captureHandled(r.id));
       const changed=next.map(r=>r.id).join()!==captures.map(r=>r.id).join();
-      captures=next;for(const id of Object.keys(captureDrafts))if(!next.some(r=>r.id===id))delete captureDrafts[id];
+      captures=next;for(const id of Object.keys(captureDrafts))if(!next.some(r=>r.id===id.replace(/^pair:/,'')))delete captureDrafts[id];for(const id of [...captureUnpaired])if(!next.some(r=>r.id===id))captureUnpaired.delete(id);
       if(changed)render();
     }catch(err){
       if(epoch===accountEpoch&&/capture_inbox|PGRST20|does not exist|schema cache/i.test(err.message||''))captureSupport=false;
@@ -768,9 +823,16 @@
   async function removeCapture(id,quiet=false){
     try{await cloudFetch('/rest/v1/capture_inbox?id=eq.'+encodeURIComponent(id),{method:'DELETE'});}
     catch(err){if(!quiet)toast('Could not clear the phone item: '+(err.message||'try again.'));return false;}
-    captures=captures.filter(c=>c.id!==id);delete captureDrafts[id];return true;
+    captures=captures.filter(c=>c.id!==id);delete captureDrafts[id];delete captureDrafts['pair:'+id];captureUnpaired.delete(id);return true;
   }
-  function captureRecord(c,v){
+  function captureRecord(c,v,pairWith=null){
+    if(v.type==='transfer'||pairWith){
+      if(!byId('accounts',v.accountId)||!byId('accounts',v.toAccountId))throw Error('Choose both accounts for this transfer.');
+      if(v.accountId===v.toAccountId)throw Error('Choose two different accounts for a transfer.');
+      const amount=requirePositive(v.amount);
+      const ids=pairWith?[c.id,pairWith.id]:[c.id];
+      return{id:uid(),type:'transfer',amount,accountId:v.accountId,toAccountId:v.toAccountId,category:'Transfer',note:String(v.note||'').trim().slice(0,140),occurredAt:new Date(c.received_at).toISOString(),debtId:null,captureId:c.id,captureIds:ids,source:'phone'};
+    }
     const type=v.type==='income'?'income':'expense';
     if(!byId('accounts',v.accountId))throw Error('Choose an account for this phone item.');
     const amount=requirePositive(v.amount);
@@ -780,29 +842,37 @@
   }
   function addCaptures(items){
     const learned=phoneSettings();let learnChanged=false;const changes=[];
-    for(const {c,record,party} of items){
+    const remember=(c,accountId)=>{const key=captureSourceKey(c);if(learned.accounts[key]!==accountId){learned.accounts[key]=accountId;learnChanged=true;}};
+    for(const {c,record,party,pair} of items){
       changes.push({kind:'transactions',record});
-      const key=captureSourceKey(c);if(learned.accounts[key]!==record.accountId){learned.accounts[key]=record.accountId;learnChanged=true;}
+      if(pair){remember(c,record.accountId);remember(pair,record.toAccountId);continue;}
+      if(record.type==='transfer')continue;
+      remember(c,record.accountId);
       const pk=Capture?Capture.partyKey(party):'';if(pk){const k=(record.type==='income'?'in:':'out:')+pk;if(learned.categories[k]!==record.category){learned.categories[k]=record.category;learnChanged=true;}}
     }
     if(learnChanged){const cat=Object.entries(learned.categories);if(cat.length>300)learned.categories=Object.fromEntries(cat.slice(-300));changes.push({kind:'settings',record:{...data.settings,phoneCapture:learned}});}
     mutate(changes);
-    const ids=new Set(items.map(x=>x.c.id));captures=captures.filter(c=>!ids.has(c.id));
+    const ids=new Set(items.flatMap(x=>x.pair?[x.c.id,x.pair.id]:[x.c.id]));captures=captures.filter(c=>!ids.has(c.id));
     for(const id of ids){delete captureDrafts[id];void removeCapture(id,true);}
     render();
   }
   function saveCapture(f){
     const c=captures.find(x=>x.id===f.dataset.id);if(!c)throw Error('This phone item was already handled.');
-    const record=captureRecord(c,Object.fromEntries(new FormData(f)));
+    const pair=f.dataset.pair?captures.find(x=>x.id===f.dataset.pair):null;
+    if(f.dataset.pair&&!pair)throw Error('This phone item was already handled.');
+    const record=captureRecord(c,Object.fromEntries(new FormData(f)),pair);
     if(isPossibleDuplicate(record)&&!confirm('A similar transaction was recorded within the last two minutes. Add anyway?'))return;
-    addCaptures([{c,record,party:captureSuggestion(c).parsed.party}]);
-    toast('Added from your phone.');
+    addCaptures([{c,record,pair,party:pair?'':captureSuggestion(c).parsed.party}]);
+    toast(record.type==='transfer'?'Transfer added from your phone.':'Added from your phone.');
   }
   async function handleCaptureAction(action,id,target){
+    if(action==='capture-unpair'){captureUnpaired.add(id);const other=target?.closest?.('[data-pair]')?.dataset.pair;if(other)captureUnpaired.add(other);delete captureDrafts['pair:'+id];render();return;}
     if(action==='capture-dismiss'){if(await removeCapture(id)){toast('Phone item dismissed.');render();}return;}
     if(action==='capture-add-all'){
       const items=[];let skipped=0;
-      for(const c of captures){const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
+      const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
+      for(const p of pairs){const s=pairSuggestion(p);if(!s.ready)continue;const record=captureRecord(p.out,s,p.in);if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c:p.out,pair:p.in,record,party:''});}
+      for(const c of captures){if(paired.has(c.id))continue;const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
       if(!items.length)return toast('Nothing is ready to add. Check each item.');
       addCaptures(items);toast(`Added ${items.length} phone ${items.length===1?'item':'items'}.`+(skipped?` ${skipped} possible duplicate(s) left for you to check.`:''));return;
     }
@@ -856,8 +926,8 @@
   };
   function rememberCaptureDraft(e){
     const f=e.target.closest?.('.capture-form');if(!f)return;
-    const id=f.dataset.id,v=Object.fromEntries(new FormData(f));
-    if(e.target.name==='type'&&e.type==='change'){delete v.category;captureDrafts[id]=v;render();return;}
+    const id=(f.dataset.pair?'pair:':'')+f.dataset.id,v=Object.fromEntries(new FormData(f));
+    if(e.target.name==='type'&&e.type==='change'){delete v.category;delete v.toAccountId;if(v.type==='transfer'||/^Transfer( between|:)/.test(v.note||''))delete v.note;captureDrafts[id]=v;render();return;}
     captureDrafts[id]=v;
   }
   document.addEventListener('input',rememberCaptureDraft);
