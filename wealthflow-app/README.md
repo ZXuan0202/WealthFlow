@@ -1,5 +1,7 @@
 # WealthFlow V5.2 Beta
 
+**New (V5.3 Beta, optional): auto-log from your Android phone.** Bank and e-wallet notifications can be sent to a private review list in WealthFlow by an automation app such as MacroDroid. Run `phone-capture.sql` once in Supabase, then follow **PHONE-AUTOLOG-SETUP.md**. Without that SQL the app works exactly as before.
+
 V5.2 protects edits made during a cloud refresh, serializes sync requests for each signed-in identity, and loads every counted page before replacing the saved record set. A failed or incomplete read preserves the browser copy; failed writes retain their queue. The sign-in page and Settings now link to `privacy.html`.
 
 See **RELEASE-V5.2.md** for deployment and live validation. This is a beta, and these changes do not establish that the live database is correctly secured. No database migration is required; preserve the existing `cloud-config.js`.
