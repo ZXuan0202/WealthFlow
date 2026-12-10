@@ -1,6 +1,8 @@
-# WealthFlow Privacy Notice (V5.2 Beta)
+# WealthFlow Privacy Notice (V5.4 Beta)
 
-The user-facing beta notice is **privacy.html**, linked before signup and in Settings. Keep that page and this operator document consistent. A private contact and provider-backup/log retention policy are still required before a wider public launch; no details have been invented for the operator.
+The user-facing beta notice is **privacy.html**, linked before signup and in Settings. Keep that page and this operator document consistent.
+
+**Before sharing the app:** replace `[support email to be added]` in privacy.html with a real private contact, and confirm the retention periods below (24-month inactive-account deletion with 30 days' email notice, deleted data gone from provider backups/logs within 30 days, requests answered within 21 days) match what you will actually do and your Supabase plan's backup period.
 
 WealthFlow is a personal finance tracker operated by the person who owns the website and its Supabase project. This notice is a template for that operator to review before inviting users. It is NOT a legal review.
 
@@ -10,7 +12,9 @@ WealthFlow is a personal finance tracker operated by the person who owns the web
 - **Device storage:** To allow offline operation, some financial records and pending changes are cached in browser local storage, which is not encrypted by the app. Sign out to clear the signed-in user's cache, and avoid shared or untrusted devices. The app keeps authentication tokens in the current browser tab by default; selecting “Stay signed in” stores credentials persistently on that device. Browser scripts can access those tokens, so protecting against cross-site scripting remains essential.
 - **Phone auto-log (optional):** If a user turns it on, an app on their phone sends the text of bank and e-wallet notifications that contain an RM amount to a per-user review inbox (`capture_inbox`) in the same Supabase project. Messages that look like one-time passwords or security codes are dropped before storage. Each inbox item is deleted when the user adds or dismisses it. Only a hash of the phone link key is stored.
 - **Sharing & backups:** Other users are not granted access to your financial records through the normal WealthFlow app. Exported JSON/CSV files are not encrypted; keep them in a safe location.
-- **Deletion:** Users can use Settings → Delete all financial records. The website operator should provide a contact method for account closure and questions about retention, backups, and personal data.
+- **Deletion:** Settings → Delete all financial records removes ledger records but keeps the sign-in account. Settings → Delete my account calls `delete_my_account()` (account-deletion.sql), which in one transaction deletes the user's `finance_records`, `capture_inbox` items, `capture_keys` row and `auth.users` row (sessions and refresh tokens go with it). An access token already issued stays valid until it expires (up to an hour by default), but with the user row gone it cannot write new records.
+- **Retention:** records are kept while the account exists; phone inbox items until added or dismissed (max 300 waiting); inactive accounts may be deleted after 24 months with 30 days' email notice; deleted data can remain in Supabase/Netlify backups and logs until they expire, at most 30 days.
+- **Contact:** privacy and account-closure requests go to the support email in privacy.html, answered within 21 days.
 - **Security limits:** Supabase access JWTs remain valid until expiry even after sign-out. Network failure may prevent the server from revoking the session; the app will report this. The project has not received an independent security audit.
 
-Before going public, the operator should adapt this notice and add a privacy contact, retention policy, and terms appropriate for local laws and intended users.
+Before going public, the operator should fill in the support email, confirm the retention terms, and check the notice against local law (for Malaysia, the Personal Data Protection Act 2010). This is not legal advice.

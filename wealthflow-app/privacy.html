@@ -12,10 +12,10 @@
 <body class="privacy-page">
   <main class="privacy-card">
     <a class="privacy-back" href="./">← Back to WealthFlow</a>
-    <p class="eyebrow">WEALTHFLOW BETA · UPDATED 28 OCTOBER 2026</p>
+    <p class="eyebrow">WEALTHFLOW BETA · UPDATED 10 DECEMBER 2026</p>
     <h1>Privacy &amp; data use</h1>
     <p class="privacy-lead">Understand where your records live and who can access them before you create an account.</p>
-    <div class="note-box"><strong>Beta testing:</strong> WealthFlow is an independent project operated by GitHub user ZXuan0202. It has not received an independent security audit. Use example data while the live security checks and the operator’s private support and retention arrangements are being completed.</div>
+    <div class="note-box"><strong>Beta testing:</strong> WealthFlow is an independent project operated by GitHub user ZXuan0202. It has not received an independent security audit. Use example data while the live security checks are being completed.</div>
     <section>
       <h2>What is stored</h2>
       <p>Supabase manages your email and sign-in information. The operator’s Supabase database stores the account names, balances, transactions, investments, pay-later plans, savings goals, bills and preferences you enter. WealthFlow does not connect to your bank or make payments.</p>
@@ -32,10 +32,24 @@
       <p>Financial records and pending edits are cached in browser storage for offline entry. This cache is not encrypted by WealthFlow. Tokens stay in the current tab by default; “Stay signed in” saves them persistently on that device.</p>
       <p>Use a trusted device. Wait for pending changes to sync, then sign out to clear that account’s cache. Closing a tab alone does not clear the financial cache. Downloaded JSON backups and CSV exports are also unencrypted.</p>
     </section>
-    <section>
-      <h2>Deleting records and closing an account</h2>
-      <p>Settings → Delete all financial records removes the ledger records and bill schedules currently loaded in your account and queues their deletion from the cloud. Stay online until sync completes. This action does not close your sign-in account or remove every preference.</p>
-      <p>The operator has not yet published a private contact for account closure or privacy requests, or a retention schedule for service backups and logs. Those details must be completed before a wider public launch. No immediate deletion from provider backups is promised.</p>
+    <section id="how-long">
+      <h2>How long data is kept</h2>
+      <ul>
+        <li><strong>Your records and settings</strong> are kept while your account exists, until you delete them or delete your account.</li>
+        <li><strong>Phone auto-log items</strong> are kept only until you add or dismiss them. The inbox holds at most 300 waiting items. A phone link key is kept until you turn auto-log off, create a new key or delete your account; only a scrambled (hashed) copy of the key is stored.</li>
+        <li><strong>Accounts nobody uses:</strong> the operator may delete an account and its data after 24 months without a sign-in, after first emailing the account address at least 30 days before.</li>
+        <li><strong>Backups and logs:</strong> Supabase and Netlify keep their own backups and service logs (such as request times and IP addresses) for their own limited periods. Data you delete is removed from the live database straight away but can remain in those copies until they expire, at most 30 days after deletion. It is not restored to the app.</li>
+      </ul>
+    </section>
+    <section id="closing-your-account">
+      <h2>Deleting records and closing your account</h2>
+      <p><strong>Delete one entry</strong> anywhere in the app, or use <strong>Settings → Delete all financial records</strong> to remove every ledger record and bill schedule. Stay online until sync finishes. This keeps your sign-in account.</p>
+      <p><strong>Settings → Delete my account</strong> closes your account yourself, at any time. In one step it permanently removes your sign-in account, all financial records and settings, and any phone auto-log items and key, then clears the copy on that device. If any part fails, nothing is deleted and the app tells you. Sign-in sessions on your other devices stop working within about an hour, and their saved copy is cleared the next time they open WealthFlow. Download a backup first if you want to keep your records.</p>
+      <p>Uninstall the phone automation (for example, MacroDroid) yourself; once the account is gone, its key no longer works.</p>
+    </section>
+    <section id="contact">
+      <h2>Contact and privacy requests</h2>
+      <p>To ask what data is held about you, to correct it, or for help closing your account, email <strong>[support email to be added]</strong>. Requests are answered within 21 days. Never send passwords, codes or backup files by email.</p>
     </section>
     <section>
       <h2>Feedback during the beta</h2>

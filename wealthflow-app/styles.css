@@ -133,7 +133,9 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .privacy-lead{font-size:18px;color:#626d82;line-height:1.65;}
 .privacy-card section{margin:28px 0;}
 .privacy-card h2{font-size:20px;margin-bottom:10px;}
-.privacy-card p{line-height:1.75;}
+.privacy-card p,.privacy-card li{line-height:1.75;}
+.privacy-card ul{padding-left:20px;margin:0}
+.privacy-card li{margin:6px 0}
 .privacy-card a:focus-visible{outline:3px solid #7a68ec;outline-offset:4px;}
 @media(max-width:600px){.privacy-page{padding:16px 12px;}.privacy-card{padding:24px 20px;border-radius:18px;}}
 /* Phone auto-log (V5.3) */
@@ -160,3 +162,8 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .copy-row code{display:block;font-size:12px;word-break:break-all;color:#25304a;margin-top:3px}
 .copy-row code.secret{color:#5b48d8;font-weight:700}
 @media(max-width:900px){.capture-fields,.capture-transfer .capture-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.capture-pair-raw{grid-template-columns:1fr}.capture-note{grid-column:1/-1}}
+
+.danger-zone{margin-top:18px;padding-top:16px;border-top:1px solid #f3d6d6}
+.danger-zone h4{margin:0 0 6px;font-size:14px;color:#b42318}
+.danger-zone p{margin:0 0 4px;font-size:13px;line-height:1.5;color:#59627a}
+.danger-zone a{color:#5b48d8}

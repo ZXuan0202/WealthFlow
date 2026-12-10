@@ -1,6 +1,12 @@
 # WealthFlow V5.2 Beta
 
-**New (V5.3 Beta, optional): auto-log from your Android phone.** Bank and e-wallet notifications can be sent to a private review list in WealthFlow by an automation app such as MacroDroid. Run `phone-capture.sql` once in Supabase, then follow **PHONE-AUTOLOG-SETUP.md**. Without that SQL the app works exactly as before.
+**New in V5.4 Beta:**
+- **Transfers between your own accounts** (for example Maybank to TNG eWallet) are spotted in the phone review list and added as one transfer, not as spending plus income.
+- **Duplicate phone notifications** are dropped, and a second notice for the same payment is flagged as a possible repeat.
+- **Settings → Delete my account** lets each user permanently delete their account and all its data. Run `account-deletion.sql` once in Supabase to turn it on. The privacy page now has retention and account-closure terms.
+- After updating, run `phone-capture.sql` again (safe to repeat) to get the duplicate fix on the server.
+
+**V5.3 Beta, optional: auto-log from your Android phone.** Bank and e-wallet notifications can be sent to a private review list in WealthFlow by an automation app such as MacroDroid. Run `phone-capture.sql` once in Supabase, then follow **PHONE-AUTOLOG-SETUP.md**. Without that SQL the app works exactly as before.
 
 V5.2 protects edits made during a cloud refresh, serializes sync requests for each signed-in identity, and loads every counted page before replacing the saved record set. A failed or incomplete read preserves the browser copy; failed writes retain their queue. The sign-in page and Settings now link to `privacy.html`.
 
@@ -58,6 +64,8 @@ If older browser-local data is present, V5 never automatically merges it into a 
 - `app.js`: manual ledger, bills, auth, persistence, charts, syncing
 - `cloud-config.js`: owner-provided Supabase **public** settings (required for sharing)
 - `database.sql`: optional idempotent reference setup / security policies for new projects
+- `phone-capture.sql`: phone auto-log inbox and key (optional, safe to run again)
+- `account-deletion.sql`: enables Settings → Delete my account (safe to run again)
 - `SECURITY-CHECK.sql`: read-only query to check your existing database policies and grants
 - `SHARE-SETUP.txt`: step-by-step existing-site upgrade and friend onboarding
 - `manifest.webmanifest`, `service-worker.js`, `icons/`: installable phone web app
