@@ -1,0 +1,32 @@
+name: Browser tests (test Supabase project)
+# Manual only: needs a disposable Supabase project and two test users stored as
+# repository secrets. See e2e/README.md.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: e2e
+    env:
+      CI: 'true'
+      WF_TEST_SUPABASE_URL: ${{ secrets.WF_TEST_SUPABASE_URL }}
+      WF_TEST_SUPABASE_KEY: ${{ secrets.WF_TEST_SUPABASE_KEY }}
+      WF_TEST_USER_A_EMAIL: ${{ secrets.WF_TEST_USER_A_EMAIL }}
+      WF_TEST_USER_A_PASSWORD: ${{ secrets.WF_TEST_USER_A_PASSWORD }}
+      WF_TEST_USER_B_EMAIL: ${{ secrets.WF_TEST_USER_B_EMAIL }}
+      WF_TEST_USER_B_PASSWORD: ${{ secrets.WF_TEST_USER_B_PASSWORD }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
