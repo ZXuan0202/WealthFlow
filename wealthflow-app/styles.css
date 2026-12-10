@@ -136,3 +136,19 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .privacy-card p{line-height:1.75;}
 .privacy-card a:focus-visible{outline:3px solid #7a68ec;outline-offset:4px;}
 @media(max-width:600px){.privacy-page{padding:16px 12px;}.privacy-card{padding:24px 20px;border-radius:18px;}}
+/* Phone auto-log (V5.3) */
+.phone-inbox{border-color:#cfe9df;background:linear-gradient(125deg,#fff 0%,#f6fdfa 100%)}
+.capture-list{display:grid;gap:12px}
+.capture-form{border:1px solid #eceef4;border-radius:14px;padding:14px;background:#fff;display:grid;gap:12px}
+.capture-raw p{margin:6px 0 0;font-size:12px;line-height:1.5;color:#59627a;word-break:break-word}
+.capture-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:11px}
+.tag.warn{color:#a2650c;background:#fff4df}
+.capture-fields{display:grid;grid-template-columns:1fr 1fr 1.4fr 1.3fr 1.6fr;gap:10px 12px}
+.capture-actions{display:flex;gap:8px;justify-content:flex-end}
+.phone-banner .ico{flex:none}
+.copy-block{display:grid;gap:8px;margin:12px 0}
+.copy-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid #eceef4;border-radius:11px;background:#fafbfe}
+.copy-row>div{min-width:0}
+.copy-row code{display:block;font-size:12px;word-break:break-all;color:#25304a;margin-top:3px}
+.copy-row code.secret{color:#5b48d8;font-weight:700}
+@media(max-width:900px){.capture-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.capture-note{grid-column:1/-1}}
