@@ -18,7 +18,7 @@ jobs:
           node-version: '24'
       - name: Check JavaScript syntax
         run: |
-          node --check wealthflow-app/app.js
+          for f in wealthflow-app/js/*.js; do node --check "$f"; done
           node --check wealthflow-app/service-worker.js
           node --check wealthflow-app/cloud-config.js
           node --check wealthflow-app/capture-parser.js

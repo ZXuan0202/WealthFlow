@@ -1,4 +1,4 @@
--- WealthFlow phone auto-log (V5.3 Beta).
+-- WealthFlow phone auto-log (V5.4 Beta; first added in V5.3).
 -- Run this ONCE in your Supabase project's SQL Editor, AFTER database.sql.
 -- It is safe to run again.
 --
@@ -100,7 +100,10 @@ begin
   end if;
   -- Only messages with a ringgit amount are kept; chats and promotions are dropped.
   if msg !~* '(rm|myr)\s?[0-9]' then return 'ignored: no RM amount'; end if;
-  if exists (select 1 from public.capture_inbox where user_id = owner and message = msg and received_at > now() - interval '10 minutes') then
+  -- Phones sometimes send one notification twice, a split second apart. Handle one
+  -- message per user at a time so two copies arriving together cannot both be saved.
+  perform pg_advisory_xact_lock(hashtextextended('wealthflow-capture:' || owner::text, 0));
+  if exists (select 1 from public.capture_inbox where user_id = owner and lower(message) = lower(msg) and received_at > now() - interval '10 minutes') then
     return 'ignored: duplicate';
   end if;
   if (select count(*) from public.capture_inbox where user_id = owner) >= 300 then

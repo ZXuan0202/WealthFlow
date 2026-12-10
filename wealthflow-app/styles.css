@@ -133,7 +133,9 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .privacy-lead{font-size:18px;color:#626d82;line-height:1.65;}
 .privacy-card section{margin:28px 0;}
 .privacy-card h2{font-size:20px;margin-bottom:10px;}
-.privacy-card p{line-height:1.75;}
+.privacy-card p,.privacy-card li{line-height:1.75;}
+.privacy-card ul{padding-left:20px;margin:0}
+.privacy-card li{margin:6px 0}
 .privacy-card a:focus-visible{outline:3px solid #7a68ec;outline-offset:4px;}
 @media(max-width:600px){.privacy-page{padding:16px 12px;}.privacy-card{padding:24px 20px;border-radius:18px;}}
 /* Phone auto-log (V5.3) */
@@ -145,10 +147,23 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .tag.warn{color:#a2650c;background:#fff4df}
 .capture-fields{display:grid;grid-template-columns:1fr 1fr 1.4fr 1.3fr 1.6fr;gap:10px 12px}
 .capture-actions{display:flex;gap:8px;justify-content:flex-end}
+.capture-repeat{border-color:#f3d9a6;background:#fffbf3}
+.capture-repeat-note{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#6b4a0c}
+.capture-repeat-note .ico{flex:none}
+.capture-transfer{border-color:#cdd6fb;background:#f8f9ff}
+.capture-pair-head{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#33405e}
+.capture-pair-head .ico{flex:none;color:#5b48d8}
+.capture-pair-raw{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.capture-transfer .capture-fields{grid-template-columns:1fr 1.4fr 1.4fr 1.6fr}
 .phone-banner .ico{flex:none}
 .copy-block{display:grid;gap:8px;margin:12px 0}
 .copy-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid #eceef4;border-radius:11px;background:#fafbfe}
 .copy-row>div{min-width:0}
 .copy-row code{display:block;font-size:12px;word-break:break-all;color:#25304a;margin-top:3px}
 .copy-row code.secret{color:#5b48d8;font-weight:700}
-@media(max-width:900px){.capture-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.capture-note{grid-column:1/-1}}
+@media(max-width:900px){.capture-fields,.capture-transfer .capture-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.capture-pair-raw{grid-template-columns:1fr}.capture-note{grid-column:1/-1}}
+
+.danger-zone{margin-top:18px;padding-top:16px;border-top:1px solid #f3d6d6}
+.danger-zone h4{margin:0 0 6px;font-size:14px;color:#b42318}
+.danger-zone p{margin:0 0 4px;font-size:13px;line-height:1.5;color:#59627a}
+.danger-zone a{color:#5b48d8}

@@ -5,9 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const {webcrypto}=require('node:crypto');
 
-const source=fs.readFileSync(path.join(__dirname,'../wealthflow-app/app.js'),'utf8');
-const marker='  render();setInterval(';
-assert.equal(source.split(marker).length,2,'The harness must intercept the single app bootstrap.');
+const {withHook}=require('./load-app.cjs');
 function storage(){
   const values=new Map();
   return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};
@@ -40,7 +38,7 @@ function app(fetch){
       lastToast(){return globalThis.lastToast;}
     };return;
   `;
-  vm.runInContext(source.replace(marker,instrumentation+marker),context);
+  vm.runInContext(withHook(instrumentation),context);
   context.api.reset();
   return context.api;
 }
