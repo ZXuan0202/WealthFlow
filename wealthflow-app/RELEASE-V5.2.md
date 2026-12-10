@@ -33,6 +33,8 @@ The suite uses mocked browser storage and HTTP requests. It does not contact Sup
 
 Use two separate test users, A and B, and fictional financial records. Keep tokens, screenshots containing private information and exports out of GitHub Issues.
 
+Steps 2, 3, 6 and 7 (and the anonymous-access part of step 1) can be run automatically against a separate test project with the Playwright suite in [`e2e/`](../e2e/README.md). Run it in addition to, not instead of, `SECURITY-CHECK.sql` and the manual steps.
+
 1. Run `SECURITY-CHECK.sql` privately in Supabase. Confirm RLS is enabled, anonymous table access is absent, and **every** policy and grant preserves per-user access. An extra permissive policy can undermine otherwise correct policies.
 2. Sign in as A, create a test account and transaction, and wait for **Cloud synced** and zero queued changes. B must start empty; A must not see B's records.
 3. Test the REST API directly with each user's token. B's SELECT targeting A's test-record ID must return no rows. An INSERT with A's `user_id` under B's token must fail. UPDATE and DELETE targeting A's test record must affect zero rows or fail; verify from A that its test record remains unchanged. Repeat in the other direction. Use disposable fixtures only.

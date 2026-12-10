@@ -1,0 +1,16 @@
+{
+  "name": "wealthflow-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser and REST checks of user separation and offline sync against a disposable Supabase test project.",
+  "scripts": {
+    "test": "playwright test --trace off",
+    "serve": "node serve.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
