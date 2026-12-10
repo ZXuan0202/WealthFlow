@@ -61,7 +61,7 @@ If older browser-local data is present, V5 never automatically merges it into a 
 
 - `index.html`: app entry page
 - `styles.css`: responsive presentation
-- `app.js`: manual ledger, bills, auth, persistence, charts, syncing
+- `js/`: the app, split by job and loaded in order by `index.html` (no build step): `core.js` (storage, dates, money maths), `screens.js` (pages, forms, bills, import/export), `sync.js` (Supabase sync and realtime), `auth.js` (sign in/out, account deletion), `events.js` (click/form handlers), `phone.js` (phone auto-log inbox), `main.js` (starts the app)
 - `cloud-config.js`: owner-provided Supabase **public** settings (required for sharing)
 - `database.sql`: optional idempotent reference setup / security policies for new projects
 - `phone-capture.sql`: phone auto-log inbox and key (optional, safe to run again)

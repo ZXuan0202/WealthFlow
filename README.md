@@ -55,7 +55,7 @@ Feedback and bug reports are welcome through GitHub Issues.
 Requires Node.js 24. No package installation is needed:
 
 ```sh
-node --check wealthflow-app/app.js
+for f in wealthflow-app/js/*.js; do node --check "$f"; done
 node --check wealthflow-app/service-worker.js
 node --test tests/*.test.cjs
 ```

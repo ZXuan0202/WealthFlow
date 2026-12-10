@@ -30,8 +30,7 @@ test('flags notifications it cannot read for manual checking',()=>{
   assert.equal(got.confident,false);
 });
 
-const source=fs.readFileSync(path.join(__dirname,'../wealthflow-app/app.js'),'utf8');
-const marker='  render();setInterval(';
+const {withHook}=require('./load-app.cjs');
 function storage(){const values=new Map();return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};}
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const json=(data,status=200,headers={})=>new Response(status===204?null:JSON.stringify(data),{status,headers:{'Content-Type':'application/json',...headers}});
@@ -52,7 +51,7 @@ function app(fetch){
       lastToast(){return globalThis.lastToast;}
     };return;
   `;
-  vm.runInContext(source.replace(marker,instrumentation+marker),context);
+  vm.runInContext(withHook(instrumentation),context);
   return context.api;
 }
 const account={id:id(1),name:'Maybank Savings',type:'bank',openingBalance:100};

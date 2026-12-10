@@ -5,8 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const {webcrypto}=require('node:crypto');
 
-const source=fs.readFileSync(path.join(__dirname,'../wealthflow-app/app.js'),'utf8');
-const marker='  render();setInterval(';
+const {withHook}=require('./load-app.cjs');
 function storage(){const values=new Map();return {values,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};}
 const json=(data,status=200)=>new Response(status===204?null:JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 function app(fetch,{typed='DELETE',ok=true,online=true}={}){
@@ -30,7 +29,7 @@ function app(fetch,{typed='DELETE',ok=true,online=true}={}){
       lastToast(){return globalThis.lastToast;}
     };return;
   `;
-  vm.runInContext(source.replace(marker,instrumentation+marker),context);
+  vm.runInContext(withHook(instrumentation),context);
   return Object.assign(context.api,{local,asked});
 }
 const userKeys=(local,user)=>[...local.values.keys()].filter(k=>k.includes(user));
