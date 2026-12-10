@@ -167,3 +167,21 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .danger-zone h4{margin:0 0 6px;font-size:14px;color:#b42318}
 .danger-zone p{margin:0 0 4px;font-size:13px;line-height:1.5;color:#59627a}
 .danger-zone a{color:#5b48d8}
+/* V5.5: month view, monthly report, bill reminders */
+.month-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 0 14px;flex-wrap:wrap}.month-bar .section-heading{margin:0}
+.month-picker{display:flex;align-items:center;gap:6px}.month-step{width:38px;height:38px;border-radius:11px;border:1px solid #e6e8f1;background:#fff;color:#5b5f86;font:800 18px Manrope,system-ui;line-height:1}.month-step:hover:not(:disabled){background:#f3f1ff;color:#6a59e0}.month-step:disabled{opacity:.4;cursor:default}
+.month-select{height:38px;border-radius:11px;border:1px solid #e6e8f1;background:#fff;padding:0 12px;font-weight:700;color:#2c3450;min-width:150px}.month-today{height:38px}
+.page-heading .actions .month-picker{flex-wrap:nowrap}
+.money-table tr.month-group td{background:#f6f5ff;padding:10px 14px;border-top:1px solid #ebe8fb}.month-group strong{font:800 13px Manrope,system-ui;color:#3b3480;margin-right:12px}.month-group span{font-size:11px;color:#7d84a0;font-weight:600}
+.delta{font-weight:800;white-space:nowrap}.delta.good{color:#14a383}.delta.bad{color:#e05b67}.delta.flat{color:#9aa1b3}
+.report-highlights{margin-top:22px}.report-highlights ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}.report-highlights li{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#4c5571;line-height:1.55}.report-highlights li .ico{color:#7664e8;margin-top:2px}
+.report-panel{margin-top:22px}.report-table td{vertical-align:middle}.report-table tfoot td{border-top:2px solid #eceef5;padding-top:14px}
+.report-cat{display:flex;align-items:center;gap:9px;font-weight:700;color:#2d3650}.report-share{height:6px;border-radius:9px;background:#f0f1f7;margin-top:8px;overflow:hidden;max-width:260px}.report-share span{display:block;height:100%;border-radius:9px}.report-pct{font-size:11px;margin-top:3px}
+.trend-bar{cursor:pointer}.trend-bar:hover .bar-item{opacity:.85}
+.bill-reminders{margin:0 0 20px;border-color:#f3dfc4;background:linear-gradient(120deg,#fff,#fffaf2)}.bill-reminders .panel-title{display:flex;align-items:center;gap:7px}.bill-reminders .panel-title .ico{color:#d89a2c}
+.reminder-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #f4eee3;flex-wrap:wrap}.reminder-info{flex:1;min-width:160px}.reminder-info strong{display:block;font:800 13.5px Manrope,system-ui;color:#2c3450}.reminder-info span{font-size:11.5px;color:#868da4}
+.reminder-actions{display:flex;gap:7px;align-items:center}.auto-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;color:#5f52c9;background:#f0edff;border-radius:20px;padding:6px 10px}
+@media(max-width:650px){.month-bar{align-items:stretch}.month-picker{width:100%}.month-select{flex:1;min-width:0}.page-heading .actions .month-picker{width:100%}.reminder-actions{width:100%}.reminder-actions .btn{flex:1}.report-table{min-width:0}.report-table th:nth-child(3),.report-table td:nth-child(3){display:none}.report-table .report-was{display:block}.report-table th,.report-table td{padding-left:6px;padding-right:6px}.report-share{max-width:120px}}
+@media(max-width:650px){.nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.nav-item{white-space:normal;line-height:1.2;font-size:9px;padding:7px 1px;min-height:52px}}
+.report-was{display:none;font-size:11px;margin-top:3px}
+@media(max-width:650px){.report-table .delta{white-space:normal}.report-table .delta-pct{display:block;font-size:11px}.report-pct-word{display:none}.report-table.money-table{min-width:0}}

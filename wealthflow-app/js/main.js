@@ -1,7 +1,7 @@
 /* WealthFlow — last settings tweak, then start the app.
    Must load last.
    Plain browser scripts sharing one global scope, loaded in order by index.html:
-   core, screens, sync, auth, events, phone, main. No build step. */
+   core, screens, months, recurring, sync, auth, events, phone, main. No build step. */
 'use strict';
 // Optional example-data link is shown in Settings when the tracker is empty.
 const originalSettings=renderSettings;

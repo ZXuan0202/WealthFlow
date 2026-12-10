@@ -3,7 +3,7 @@
    Monetary amounts are MYR; dates displayed in Asia/Kuala_Lumpur (MYT).
    Everything else builds on this file, so it loads first.
    Plain browser scripts sharing one global scope, loaded in order by index.html:
-   core, screens, sync, auth, events, phone, main. No build step. */
+   core, screens, months, recurring, sync, auth, events, phone, main. No build step. */
 'use strict';
 const DATA_KEY='wealthflow_data_v1', CONFIG_KEY='wealthflow_cloud_v1', AUTH_KEY='wealthflow_auth_v1', QUEUE_KEY='wealthflow_queue_v1';
 const DATA_PREFIX='wealthflow_private_data_v5_', QUEUE_PREFIX='wealthflow_private_queue_v5_';
@@ -21,7 +21,7 @@ const INCOME_CATS=['Salary','Side Income','Investment Return','Gifts','Other'];
 const GOAL_CATS=['General','Emergency','Travel','Education','Home','Family','Other'];
 const INVESTMENT_CATS=['Fixed Deposit','Fund','Bonds','Stocks','Unit Trust','Other'];
 const CUSTOM_GROUPS=[['expense','Expense categories'],['income','Income categories'],['accountType','Account types'],['goal','Savings categories'],['investment','Investment categories']];
-const NAV=[['overview','Overview','layout-dashboard'],['transactions','Transactions','arrow-left-right'],['accounts','My Accounts','wallet'],['investments','Investments','trending-up'],['debts','Pay Later','credit-card'],['bills','Bills & Renewals','calendar'],['goals','Savings Goals','target'],['settings','Settings','settings']];
+const NAV=[['overview','Overview','layout-dashboard'],['transactions','Transactions','arrow-left-right'],['report','Monthly Report','chart'],['accounts','My Accounts','wallet'],['investments','Investments','trending-up'],['debts','Pay Later','credit-card'],['bills','Bills & Renewals','calendar'],['goals','Savings Goals','target'],['settings','Settings','settings']];
 const ICON={
   'layout-dashboard':'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   'arrow-left-right':'<path d="M8 3 4 7l4 4M4 7h15M16 21l4-4-4-4m4 4H5"/>',
@@ -105,7 +105,8 @@ if(legacy){
 }
 localStorage.removeItem(QUEUE_KEY);
 let data=auth?.user?.id?cleanData(read(userStorageKey(auth.user.id),null)):blank();
-let view='overview', txFilter='all', txSearch='', txMonth='all', txAccount='all';
+// Month view: Overview, Transactions and the Monthly Report show one month at a time (MYT).
+let view='overview', txFilter='all', txSearch='', txAccount='all', viewMonth=mon(new Date()), txMonth=viewMonth;
 let ops=auth?.user?.id?read(userQueueKey(auth.user.id),[]):[];
 if(!Array.isArray(ops))ops=[];
 let syncStatus='local', syncError='', localRevision=0, syncTask=null, flushTask=null, socket=null, wsHeartbeat=null, pollHandle=null;

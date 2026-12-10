@@ -1,6 +1,6 @@
 /* WealthFlow — sign in, sign out, password reset, account deletion and cloud settings.
    Plain browser scripts sharing one global scope, loaded in order by index.html:
-   core, screens, sync, auth, events, phone, main. No build step. */
+   core, screens, months, recurring, sync, auth, events, phone, main. No build step. */
 'use strict';
 function saveAuth(payload){
   if(!payload?.access_token||!payload?.user?.id)throw Error('Sign in response was incomplete.');

@@ -1,6 +1,6 @@
 /* WealthFlow — Supabase cloud requests, pulling and pushing records, realtime updates.
    Plain browser scripts sharing one global scope, loaded in order by index.html:
-   core, screens, sync, auth, events, phone, main. No build step. */
+   core, screens, months, recurring, sync, auth, events, phone, main. No build step. */
 'use strict';
 const cloudUrl=()=>String(config.url||'').replace(/\/+$/,'');
 function cloudReady(){return /^https:\/\/[a-z0-9.-]+\.supabase\.co$/i.test(cloudUrl())&&/^(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]+)$/.test(String(config.key||''));}
@@ -65,6 +65,8 @@ function pullCloud(first=false){
         data=rowsAsData(rows);persist();
         lastCloudPull=Date.now();syncStatus='synced';syncError='';booting=false;render();
         void loadCaptures();
+        // Bill reminders and automatic bill payments need complete, fresh data.
+        setTimeout(runBillChecks,0);
         return true;
       }
       return false;

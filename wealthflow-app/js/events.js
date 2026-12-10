@@ -1,6 +1,6 @@
 /* WealthFlow — button, form and keyboard handlers for the whole app.
    Plain browser scripts sharing one global scope, loaded in order by index.html:
-   core, screens, sync, auth, events, phone, main. No build step. */
+   core, screens, months, recurring, sync, auth, events, phone, main. No build step. */
 'use strict';
 async function handleAction(action,id,target){
   if(!auth?.access_token&&!['auth-tab','forgot-password','open-auth','close-modal','edit-cloud','dismiss-backdrop'].includes(action))return;
@@ -8,8 +8,13 @@ async function handleAction(action,id,target){
   if(action==='close-modal'){closeModal();return;}
   if(action==='dismiss-backdrop'){if(target.classList.contains('modal-backdrop'))closeModal();return;}
   if(action==='new-transaction'){openModal('transaction');return;}
+  if(action==='month-step'){stepMonth(target.closest('[data-action]')?.dataset.delta);return;}
+  if(action==='month-pick'){setViewMonth(id);return;}
+  if(action==='month-transactions'){txMonth=viewMonth;navTo('transactions');return;}
+  if(action==='bill-notify-on'){await enableBillNotify();return;}
+  if(action==='bill-notify-off'){disableBillNotify();return;}
   if(action==='match-balance'){openModal('reconcile',id);return;}
-  if(action==='account-history'){txAccount=id;view='transactions';txFilter='all';txSearch='';render();window.scrollTo({top:0,behavior:'instant'});return;}
+  if(action==='account-history'){txAccount=id;txMonth='all';view='transactions';txFilter='all';txSearch='';render();window.scrollTo({top:0,behavior:'instant'});return;}
   if(action==='repeat-transaction'){const t=byId('transactions',id);if(!t||t.type==='adjustment')return;openModal('transaction',null,{type:t.type,amount:t.amount,accountId:t.accountId,toAccountId:t.toAccountId,category:t.category,note:t.note,occurredAt:new Date().toISOString(),debtId:null});return;}
   if(action==='new-transfer'){openModal('transaction',null,{type:'transfer'});return;}
   if(action==='new-account'){openModal('account');return;}
@@ -31,7 +36,7 @@ async function handleAction(action,id,target){
   if(action==='new-bill'){openModal('bill');return;}
   if(action==='edit-bill'){openModal('bill',id);return;}
   if(action==='pay-bill'){const b=billSchedules().find(x=>x.id===id);if(!b)return;if(!data.accounts.length){navTo('accounts');return toast('Add an account before recording a payment.');}openModal('bill-payment',id);return;}
-  if(action==='toggle-bill'){const schedules=billSchedules().map(b=>b.id===id?{...b,paused:!b.paused}:b);mutate([{kind:'settings',record:{...data.settings,billSchedules:schedules}}]);toast('Reminder updated.');return;}
+  if(action==='toggle-bill'){const schedules=billSchedules().map(b=>b.id!==id?b:b.paused&&b.autoLog?{...b,paused:false,autoLogFrom:today()}:{...b,paused:!b.paused});mutate([{kind:'settings',record:{...data.settings,billSchedules:schedules}}]);toast('Reminder updated.');return;}
   if(action==='skip-bill'){const b=billSchedules().find(x=>x.id===id),next=b&&nextBillDue(b);if(!next)return;if(!confirm('Skip the '+prettyDay(next.day)+' occurrence of '+b.name+'? No expense will be recorded.'))return;const map={...billSkips()};map[b.id]=[...new Set([...(map[b.id]||[]),next.day])];mutate([{kind:'settings',record:{...data.settings,billSkippedOccurrences:map}}]);toast('This due date has been skipped.');return;}
   if(action==='delete-bill'){const b=billSchedules().find(x=>x.id===id);if(!b)return;if(!confirm('Delete '+b.name+' from your reminders? Previous payment transactions will remain in your spending history.'))return;const schedules=billSchedules().filter(x=>x.id!==id),map={...billSkips()};delete map[id];mutate([{kind:'settings',record:{...data.settings,billSchedules:schedules,billSkippedOccurrences:map}}]);toast('Reminder deleted. Historical expenses unchanged.');return;}
   if(action==='edit-transaction'){openModal('transaction',id);return;}
@@ -82,7 +87,7 @@ document.addEventListener('change',async e=>{const el=e.target;
   if(el.id==='tx-account-filter'){txAccount=el.value;render();}
   if(el.id==='quick-type'){refreshQuickCategory();}
   if(el.id==='quick-now'){document.getElementById('quick-date-wrap').hidden=el.checked;}
-  if(el.id==='tx-month-filter'){txMonth=el.value;render();}
+  if(el.id==='month-select'){setViewMonth(el.value);}
   if(el.id==='field-category'){const wrapper=document.getElementById('custom-category-wrapper');if(wrapper)wrapper.style.display=el.value==='__custom__'?'block':'none';}
   if(el.id==='field-accountId'&&modalKind==='transaction'&&formTxType==='transfer'){const to=document.getElementById('field-toAccountId');if(to&&to.value===el.value){const other=data.accounts.find(a=>a.id!==el.value);to.value=other?.id||'';}}
   if(el.id==='import-file'&&el.files?.length){try{await importJSON(el.files[0]);}catch(err){toast(err.message||'Import failed.');}el.value='';}
