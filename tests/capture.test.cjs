@@ -48,7 +48,8 @@ function app(fetch){
     globalThis.api={loadCaptures,handleCaptureAction,phoneInbox,
       reset(user,initial){changeIdentity({access_token:'token-'+user,refresh_token:'r',user:{id:user,email:user+'@example.test'}});data=cleanData(initial);ops=[];booting=false;},
       state(){return {captures,ops,data,newCaptureKey};},
-      setKey(k){newCaptureKey=k;}
+      setKey(k){newCaptureKey=k;},
+      lastToast(){return globalThis.lastToast;}
     };return;
   `;
   vm.runInContext(source.replace(marker,instrumentation+marker),context);
@@ -189,4 +190,44 @@ test('a single reload notice that names another own account is suggested as a tr
   assert.equal(tx.type,'transfer');
   assert.equal(tx.accountId,account.id,'came from Maybank');
   assert.equal(tx.toAccountId,tng.id,'into TNG');
+});
+
+// ---- The same notification sent twice ----
+test('finds exact repeats to drop and similar ones to flag',()=>{
+  const t=Date.parse('2026-12-10T01:00:00Z');
+  const base={amount:8.9,type:'expense',sourceKey:'tng',party:'ZUS COFFEE'};
+  const got=parser.findDuplicates([
+    {...base,id:'b',at:t+2000,message:'Payment of  RM8.90 at ZUS COFFEE was successful.'},
+    {...base,id:'a',at:t,message:'Payment of RM8.90 at ZUS COFFEE was successful.'},
+    {...base,id:'c',at:t+60000,message:'You paid RM8.90 at ZUS COFFEE.'},
+    {...base,id:'d',at:t+60*60000,message:'Payment of RM8.90 at ZUS COFFEE was successful.'},
+    {...base,id:'e',at:t+5000,amount:12,message:'Payment of RM12.00 at ZUS COFFEE was successful.'}
+  ]);
+  assert.deepEqual(got.exact,['b'],'same text seconds apart is a copy');
+  assert.deepEqual({...got.similar},{c:'a'},'same payment in other words is only flagged');
+});
+
+test('a notification sent twice shows once and the copy is cleared',async()=>{
+  const calls=[];
+  const copy={...item,id:id(51),received_at:'2026-12-10T01:00:01Z'};
+  const api=inboxApi([item,copy],calls);
+  api.reset('A',{accounts:[account]});
+  await api.loadCaptures(true);
+  assert.deepEqual([...api.state().captures.map(c=>c.id)],[item.id]);
+  await new Promise(r=>setTimeout(r,10));
+  assert.ok(calls.some(([m,u])=>m==='DELETE'&&u.endsWith('/capture_inbox?id=eq.'+copy.id)));
+  assert.ok(!calls.some(([m,u])=>m==='DELETE'&&u.endsWith('/capture_inbox?id=eq.'+item.id)));
+});
+
+test('a similar second notification is flagged and left out of Add all',async()=>{
+  const again={id:id(52),source:'MAE',message:'Payment successful. RM12.50 paid to KFC MID VALLEY.',received_at:'2026-12-10T01:01:00Z'};
+  const api=inboxApi([item,again]);
+  api.reset('A',{accounts:[account]});
+  await api.loadCaptures(true);
+  assert.equal(api.state().captures.length,2);
+  assert.match(api.phoneInbox(),/Possible repeat/);
+  await api.handleCaptureAction('capture-add-all',null,null);
+  assert.equal(api.state().data.transactions.length,1);
+  assert.equal(api.state().captures[0].id,again.id,'the repeat waits for the user');
+  assert.match(api.lastToast()||'',/possible duplicate/);
 });

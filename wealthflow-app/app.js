@@ -107,13 +107,13 @@
   let ops=auth?.user?.id?read(userQueueKey(auth.user.id),[]):[];
   if(!Array.isArray(ops))ops=[];
   let syncStatus='local', syncError='', localRevision=0, syncTask=null, flushTask=null, socket=null, wsHeartbeat=null, pollHandle=null;
-  let captures=[], captureDrafts={}, captureUnpaired=new Set(), captureSupport=null, captureLoading=false, lastCaptureLoad=0, captureKeyInfo=null, captureKeyLoading=false, newCaptureKey='';
+  let captures=[], captureDrafts={}, captureUnpaired=new Set(), captureRepeats={}, captureSupport=null, captureLoading=false, lastCaptureLoad=0, captureKeyInfo=null, captureKeyLoading=false, newCaptureKey='';
   let billFilter='all', modalKind=null, editingId=null, formTxType='expense', lastCloudPull=0, cloudInit=false;
   booting=!!auth?.access_token;
   const persist=()=>{if(userId())localStorage.setItem(userStorageKey(userId()),JSON.stringify(data));};
   const storeQueue=()=>{if(userId())localStorage.setItem(userQueueKey(userId()),JSON.stringify(ops));};
   const clearCurrentCache=id=>{if(id){localStorage.removeItem(userStorageKey(id));localStorage.removeItem(userQueueKey(id));}};
-  const changeIdentity=next=>{accountEpoch++;captures=[];captureDrafts={};captureUnpaired=new Set();captureSupport=null;lastCaptureLoad=0;captureKeyInfo=null;newCaptureKey='';syncError='';localRevision++;closeRealtime();auth=next;data=next?.user?.id?cleanData(read(userStorageKey(next.user.id),null)):blank();ops=next?.user?.id?read(userQueueKey(next.user.id),[]):[];if(!Array.isArray(ops))ops=[];};
+  const changeIdentity=next=>{accountEpoch++;captures=[];captureDrafts={};captureUnpaired=new Set();captureRepeats={};captureSupport=null;lastCaptureLoad=0;captureKeyInfo=null;newCaptureKey='';syncError='';localRevision++;closeRealtime();auth=next;data=next?.user?.id?cleanData(read(userStorageKey(next.user.id),null)):blank();ops=next?.user?.id?read(userQueueKey(next.user.id),[]):[];if(!Array.isArray(ops))ops=[];};
   const today=()=>ymd(new Date());
   function dateParts(x){const p=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(x));return Object.fromEntries(p.filter(v=>v.type!=='literal').map(v=>[v.type,v.value]));}
   function ymd(x){const p=dateParts(x);return `${p.year}-${p.month}-${p.day}`;}
@@ -754,15 +754,20 @@
     }
     return{parsed,type,category,cats,accountId,amount,note:draft.note??parsed.note,ready:parsed.confident&&!!accountId&&Number(amount)>0};
   }
+  function captureKeyFor(c,parsed){const account=guessCaptureAccount(c,parsed);return account?'acc:'+account:'src:'+String(parsed.sourceLabel||c.source||'').toLowerCase();}
+  function findCaptureDuplicates(list){
+    if(!Capture?.findDuplicates)return{exact:[],similar:{}};
+    return Capture.findDuplicates(list.map(c=>{const parsed=Capture.parseCapture(c);return{id:c.id,at:new Date(c.received_at).getTime(),message:c.message,amount:parsed.amount,type:parsed.type,party:parsed.party,sourceKey:captureKeyFor(c,parsed)};}));
+  }
+  const captureRepeatOf=c=>{const first=captureRepeats[c.id];return first&&captures.some(x=>x.id===first)?first:'';};
   function transferNote(from,to){return from&&to?('Transfer: '+accName(from)+' → '+accName(to)).slice(0,140):'Transfer between my accounts';}
   // Pairs of phone items that look like one transfer between the user's own accounts:
   // money out of one app and the same amount into another, close together.
   function captureTransferPairs(){
     if(!Capture?.findTransferPairs)return [];
-    const items=captures.filter(c=>!captureUnpaired.has(c.id)&&!captureDrafts[c.id]?.type).map(c=>{
+    const items=captures.filter(c=>!captureUnpaired.has(c.id)&&!captureDrafts[c.id]?.type&&!captureRepeatOf(c)).map(c=>{
       const parsed=Capture.parseCapture(c);
-      const account=guessCaptureAccount(c,parsed);
-      return{id:c.id,at:new Date(c.received_at).getTime(),amount:parsed.amount,type:parsed.type,sourceKey:account?'acc:'+account:'src:'+String(parsed.sourceLabel||c.source||'').toLowerCase()};
+      return{id:c.id,at:new Date(c.received_at).getTime(),amount:parsed.amount,type:parsed.type,sourceKey:captureKeyFor(c,parsed)};
     });
     return Capture.findTransferPairs(items).map(p=>({out:captures.find(c=>c.id===p.outId),in:captures.find(c=>c.id===p.inId)}));
   }
@@ -795,10 +800,11 @@
     const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
     const rows=captures.filter(c=>!paired.has(c.id)).map(c=>({c,s:captureSuggestion(c)}));
     const pairRows=pairs.map(p=>({p,s:pairSuggestion(p)}));
-    const ready=rows.filter(r=>r.s.ready).length+pairRows.filter(r=>r.s.ready).length;
+    const ready=rows.filter(r=>r.s.ready&&!captureRepeatOf(r.c)).length+pairRows.filter(r=>r.s.ready).length;
     const pairHtml=pairRows.map(({p,s})=>{const lo=Capture.parseCapture(p.out),li=Capture.parseCapture(p.in);const key='pair-'+p.out.id;
       return `<form class="capture-form capture-transfer" data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"><div class="capture-pair-head">${icon('arrow-left-right')}<span><strong>Looks like a transfer between your own accounts.</strong> ${money(lo.amount)} left ${esc(p.out.source||lo.sourceLabel||'one app')} and arrived in ${esc(p.in.source||li.sourceLabel||'another')}. Adding it as one transfer keeps it out of your spending and income.</span></div><div class="capture-pair-raw">${captureRawHtml(p.out,lo.sourceLabel,'<span class="tag">Money out</span>')}${captureRawHtml(p.in,li.sourceLabel,'<span class="tag">Money in</span>')}</div>${captureFieldsHtml(key,{...s,cats:[]},false)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add as transfer</button>${button('Not a transfer','capture-unpair','btn-light btn-sm',`data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"`)}</div></form>`;}).join('');
-    const rowHtml=rows.map(({c,s})=>`<form class="capture-form" data-id="${esc(c.id)}">${captureRawHtml(c,s.parsed.sourceLabel,s.ready?'':'<span class="tag warn">Check details</span>')}${captureFieldsHtml(c.id,s)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}</div></form>`).join('');
+    const rowHtml=rows.map(({c,s})=>{const repeat=captureRepeatOf(c);
+      return `<form class="capture-form${repeat?' capture-repeat':''}" data-id="${esc(c.id)}">${repeat?`<div class="capture-repeat-note">${icon('info')}<span><strong>Possible repeat.</strong> This looks like the same payment as the item from ${formatDate(captures.find(x=>x.id===repeat).received_at,true)}. Dismiss it if your phone sent it twice, or add it if you really paid twice.</span></div>`:''}${captureRawHtml(c,s.parsed.sourceLabel,repeat?'<span class="tag warn">Possible repeat</span>':s.ready?'':'<span class="tag warn">Check details</span>')}${captureFieldsHtml(c.id,s)}<div class="capture-actions">${repeat?button('Dismiss repeat','capture-dismiss','btn-primary btn-sm',`data-id="${esc(c.id)}"`)+`<button class="btn btn-light btn-sm" type="submit">${icon('check')} Add anyway</button>`:`<button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}`}</div></form>`;}).join('');
     return `<section class="quick-entry phone-inbox" aria-label="Transactions from your phone"><div class="quick-heading"><div><div class="quick-kicker">📲 FROM YOUR PHONE</div><h2>${captures.length} to review</h2><p>Check the amount, account and category, then add. Nothing counts until you press Add. Your choices of account and category are remembered for next time.</p></div>${ready>1?button(icon('check')+' Add all '+ready+' ready','capture-add-all','btn-primary btn-sm'):''}</div><div class="capture-list">${pairHtml}${rowHtml}</div></section>`;
   }
   async function loadCaptures(force=false){
@@ -812,7 +818,12 @@
       const fresh=rows.filter(r=>safeUuid(r?.id)&&typeof r.message==='string');
       // Already added on another device: clear the leftover inbox copy.
       for(const r of fresh)if(captureHandled(r.id))void removeCapture(r.id,true);
-      const next=fresh.filter(r=>!captureHandled(r.id));
+      let next=fresh.filter(r=>!captureHandled(r.id));
+      // The same notification sent twice: keep the first and clear the copies.
+      const dupes=findCaptureDuplicates(next);
+      for(const id of dupes.exact)void removeCapture(id,true);
+      if(dupes.exact.length)next=next.filter(r=>!dupes.exact.includes(r.id));
+      captureRepeats=dupes.similar;
       const changed=next.map(r=>r.id).join()!==captures.map(r=>r.id).join();
       captures=next;for(const id of Object.keys(captureDrafts))if(!next.some(r=>r.id===id.replace(/^pair:/,'')))delete captureDrafts[id];for(const id of [...captureUnpaired])if(!next.some(r=>r.id===id))captureUnpaired.delete(id);
       if(changed)render();
@@ -872,9 +883,10 @@
       const items=[];let skipped=0;
       const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
       for(const p of pairs){const s=pairSuggestion(p);if(!s.ready)continue;const record=captureRecord(p.out,s,p.in);if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c:p.out,pair:p.in,record,party:''});}
-      for(const c of captures){if(paired.has(c.id))continue;const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
-      if(!items.length)return toast('Nothing is ready to add. Check each item.');
-      addCaptures(items);toast(`Added ${items.length} phone ${items.length===1?'item':'items'}.`+(skipped?` ${skipped} possible duplicate(s) left for you to check.`:''));return;
+      let repeats=0;
+      for(const c of captures){if(paired.has(c.id))continue;if(captureRepeatOf(c)){repeats++;continue;}const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
+      if(!items.length)return toast(repeats?'Only possible repeats are left. Check each item.':'Nothing is ready to add. Check each item.');
+      addCaptures(items);toast(`Added ${items.length} phone ${items.length===1?'item':'items'}.`+(skipped+repeats?` ${skipped+repeats} possible duplicate(s) left for you to check.`:''));return;
     }
     if(action==='capture-create-key'){
       if(captureKeyInfo?.active&&!confirm('Create a new phone link key? The old key stops working, so you will need to paste the new one into MacroDroid.'))return;

@@ -145,6 +145,9 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 .tag.warn{color:#a2650c;background:#fff4df}
 .capture-fields{display:grid;grid-template-columns:1fr 1fr 1.4fr 1.3fr 1.6fr;gap:10px 12px}
 .capture-actions{display:flex;gap:8px;justify-content:flex-end}
+.capture-repeat{border-color:#f3d9a6;background:#fffbf3}
+.capture-repeat-note{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#6b4a0c}
+.capture-repeat-note .ico{flex:none}
 .capture-transfer{border-color:#cdd6fb;background:#f8f9ff}
 .capture-pair-head{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;color:#33405e}
 .capture-pair-head .ico{flex:none;color:#5b48d8}

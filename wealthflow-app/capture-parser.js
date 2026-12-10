@@ -124,7 +124,26 @@
     for(const {o,i} of options){if(used.has(o.id)||used.has(i.id))continue;used.add(o.id);used.add(i.id);pairs.push({outId:o.id,inId:i.id});}
     return pairs;
   }
+  // Phones sometimes send the same notification twice (the app re-posts or updates
+  // it). items: [{id, at (ms), message, amount, type, sourceKey, party}], any order.
+  // Returns {exact:[ids to drop], similar:{id: id of the earlier item it repeats}}.
+  //  - exact: the same text (ignoring case and spacing) within windowMs of an earlier item.
+  //  - similar: different text but the same amount, direction, app and payee within
+  //    similarMs. Could be two real payments, so it is only flagged for the user.
+  function findDuplicates(items,windowMs=10*60*1000,similarMs=3*60*1000){
+    const norm=t=>String(t||'').toLowerCase().replace(/\s+/g,' ').trim();
+    const list=(items||[]).filter(x=>x&&x.id&&Number.isFinite(x.at)).slice().sort((a,b)=>a.at-b.at||String(a.id).localeCompare(String(b.id)));
+    const exact=[],similar={},kept=[];
+    for(const x of list){
+      const text=norm(x.message);
+      if(kept.some(k=>norm(k.message)===text&&x.at-k.at<=windowMs)){exact.push(x.id);continue;}
+      const twin=Number(x.amount)>0?kept.find(k=>x.at-k.at<=similarMs&&Math.round(k.amount*100)===Math.round(x.amount*100)&&k.type===x.type&&k.sourceKey===x.sourceKey&&partyKey(k.party)===partyKey(x.party)):null;
+      if(twin)similar[x.id]=twin.id;
+      kept.push(x);
+    }
+    return {exact,similar};
+  }
   function looksLikeTransfer(text){return TRANSFER_HINT.test(String(text||''));}
-  const api={parseCapture,partyKey,sourceLabel,findTransferPairs,looksLikeTransfer};
+  const api={parseCapture,partyKey,sourceLabel,findTransferPairs,findDuplicates,looksLikeTransfer};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.WealthFlowCapture=api;
 })(typeof self!=='undefined'?self:this);
