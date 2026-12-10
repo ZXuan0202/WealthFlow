@@ -141,6 +141,9 @@ async function resumeCloud(){
     if(epoch!==accountEpoch||auth?.user?.id!==expectedId)return;
     syncStatus='error';booting=false;
     authMessage='Could not verify your session. Please sign in again when online.';
-    changeIdentity(null);clearAuthStorage();render();
+    // The account was deleted on another device: also clear the copy saved here.
+    const gone=/sub claim in JWT does not exist|user_not_found/i.test(err?.message||'');
+    if(gone)authMessage='This account has been deleted. Its data was removed from this device.';
+    changeIdentity(null);if(gone)clearCurrentCache(expectedId);clearAuthStorage();render();
   }
 }

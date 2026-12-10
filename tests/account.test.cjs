@@ -23,6 +23,7 @@ function app(fetch,{typed='DELETE',ok=true,online=true}={}){
     render=()=>{};toast=message=>{globalThis.lastToast=message;};
     globalThis.api={
       run(){return handleAction('close-my-account',null,null);},
+      resume(){return resumeCloud();},
       settings(){return renderSettings();},
       reset(user){changeIdentity({access_token:'token-'+user,refresh_token:'r',user:{id:user,email:user+'@example.test'}});data=cleanData({accounts:[{id:'a1',name:'Cash',type:'cash',openingBalance:5}]});ops=[{kind:'accounts',record:data.accounts[0]}];persist();booting=false;},
       state(){return {auth,data,ops,authMessage};},
@@ -82,4 +83,20 @@ test('offline delete is refused before asking',async()=>{
   api.reset('A');
   await assert.rejects(api.run(),/offline/);
   assert.equal(api.asked.length,0);
+});
+
+test('another device clears its saved copy once the account is gone',async()=>{
+  const api=app(async url=>url.endsWith('/auth/v1/user')?json({code:403,error_code:'user_not_found',msg:'User from sub claim in JWT does not exist'},403):json([]));
+  api.reset('A');
+  await api.resume();
+  assert.equal(api.state().auth,null);
+  assert.deepEqual(userKeys(api.local,'A'),[]);
+  assert.match(api.state().authMessage,/deleted/);
+});
+
+test('a network failure on another device keeps its saved copy',async()=>{
+  const api=app(async()=>{throw TypeError('offline');});
+  api.reset('A');
+  await api.resume();
+  assert.ok(userKeys(api.local,'A').length>0,'unsynced work is not thrown away');
 });
