@@ -185,3 +185,30 @@ svg{display:block}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stro
 @media(max-width:650px){.nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.nav-item{white-space:normal;line-height:1.2;font-size:9px;padding:7px 1px;min-height:52px}}
 .report-was{display:none;font-size:11px;margin-top:3px}
 @media(max-width:650px){.report-table .delta{white-space:normal}.report-table .delta-pct{display:block;font-size:11px}.report-pct-word{display:none}.report-table.money-table{min-width:0}}
+/* Pay Later (V5.6): one bill a month per provider, like Shopee SPayLater */
+.pl-provider{margin-top:21px}
+.pl-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.pl-bill{background:linear-gradient(135deg,#fff5ee,#fff);border:1px solid #ffe2cf;border-radius:15px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.pl-label{font-size:11.5px;font-weight:700;color:#7d869c;text-transform:uppercase;letter-spacing:.04em}
+.pl-amount{font:800 28px Manrope,system-ui;color:#ee4d2d}
+.pl-bill-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.pl-bill .actions{margin-top:6px;display:flex;gap:8px;flex-wrap:wrap}
+.pl-limit{border:1px solid #edf0f5;border-radius:15px;padding:18px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.pl-limit small{font-weight:600;color:#7d869c}
+.pl-small{font-size:11.5px;color:#7d869c}
+.pl-upcoming{margin-top:18px}
+.pl-months{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:8px}
+.pl-months>div{background:#f7f8fb;border-radius:11px;padding:10px 12px;display:flex;flex-direction:column;gap:3px}
+.pl-months span{font-size:11.5px;color:#7d869c}.pl-months strong{font-size:14px;color:#2c3851}
+.pl-list-head{margin:20px 0 8px}
+.pl-list{display:flex;flex-direction:column;border:1px solid #edf0f5;border-radius:13px;overflow:hidden}
+.pl-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:12px 14px;border-top:1px solid #edf0f5}
+.pl-item:first-child{border-top:0}
+.pl-item.paid{opacity:.6}
+.pl-item-main,.pl-item-side{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pl-item-main span,.pl-item-side span{font-size:11.5px;color:#7d869c}
+.pl-item-main strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-item-side{text-align:right}
+.pl-item .actions{display:flex;gap:6px;align-items:center}
+@media(max-width:650px){.pl-top{grid-template-columns:1fr}.pl-item{grid-template-columns:minmax(0,1fr) auto}.pl-item .actions{grid-column:1/-1;justify-content:flex-end}.pl-amount{font-size:24px}}
+.pl-paid{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:#14a482}
