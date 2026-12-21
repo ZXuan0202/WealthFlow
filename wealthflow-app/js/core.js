@@ -142,9 +142,13 @@ const txEmoji=t=>t.type==='income'?'↙':t.type==='transfer'?'⇄':t.type==='adj
 const spendingCategories=()=>[...new Set([...EXPENSE_CATS,...customCats('expense'),...data.transactions.filter(t=>t.type==='expense').map(t=>t.category).filter(Boolean)])];
 const earningCategories=()=>[...new Set([...INCOME_CATS,...customCats('income'),...data.transactions.filter(t=>t.type==='income').map(t=>t.category).filter(Boolean)])];
 function balances(){let r=Object.fromEntries(data.accounts.map(a=>[a.id,Number(a.openingBalance)||0]));for(const t of data.transactions){const amount=Number(t.amount)||0;if(t.type==='income'&&t.accountId in r)r[t.accountId]+=amount;else if(t.type==='expense'&&t.accountId in r)r[t.accountId]-=amount;else if(t.type==='transfer'){if(t.accountId in r)r[t.accountId]-=amount;if(t.toAccountId in r)r[t.toAccountId]+=amount;}else if(t.type==='adjustment'&&t.accountId in r)r[t.accountId]+=amount;}return r;}
-function paidForDebt(d){return round((Number(d.paidBefore)||0)+data.transactions.filter(t=>t.type==='expense'&&t.debtId===d.id).reduce((a,t)=>a+Number(t.amount||0),0));}
+// A repayment is linked by debtId (one purchase) or by debtSplits (a Pay Later bill split across purchases).
+const debtPaidBy=(t,id)=>t.type!=='expense'?0:t.debtId===id?Number(t.amount)||0:Number(t.debtSplits?.[id])||0;
+function paidForDebt(d){return round((Number(d.paidBefore)||0)+data.transactions.reduce((a,t)=>a+debtPaidBy(t,d.id),0));}
 function owed(d){return Math.max(0,round(Number(d.total)-paidForDebt(d)));}
-function nextDue(d){const count=Math.max(1,Number(d.installments)||1),amount=Number(d.total)/count,paid=paidForDebt(d);let index=Math.min(count-1,Math.floor((paid+.001)/amount));const partial=paid-amount*index;return {day:addMonths(d.firstDueDate||today(),index),amount:Math.min(owed(d),round(Math.max(0.01,amount-partial))),index};}
+// Monthly instalments, rounded down to the sen; the last one takes the remainder.
+function debtSchedule(d){const n=Math.max(1,parseInt(d.installments,10)||1),total=round(Number(d.total)||0),each=Math.floor(total/n*100)/100,first=/^\d{4}-\d{2}-\d{2}$/.test(d.firstDueDate||'')?d.firstDueDate:today();return Array.from({length:n},(_,i)=>({day:addMonths(first,i),amount:i===n-1?round(total-each*(n-1)):each}));}
+function nextDue(d){const paid=paidForDebt(d),s=debtSchedule(d);let cum=0;for(let i=0;i<s.length;i++){cum=round(cum+s[i].amount);if(cum>paid+.001)return {day:s[i].day,amount:Math.min(owed(d),round(cum-paid)),index:i};}return {day:s[s.length-1].day,amount:0,index:s.length-1};}
 function totalDebt(){return round(data.debts.reduce((s,d)=>s+owed(d),0));}
 function wealth(){const asset=Object.values(balances()).reduce((a,b)=>a+b,0);return {assets:round(asset),debt:totalDebt(),net:round(asset-totalDebt())};}
 // Usable funds are a cash-planning view, NOT net wealth. Investment accounts are always excluded.

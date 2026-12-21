@@ -31,7 +31,11 @@ async function handleAction(action,id,target){
     mutate([{kind:'settings',record:{...data.settings,customCategories:categories}}]);toast('Custom label removed. Existing records unchanged.');return;
   }
   if(action==='new-investment'){openModal('investment');return;}
-  if(action==='new-debt'){openModal('debt');return;}
+  if(action==='new-debt'){openModal('debt',null,{provider:id});return;}
+  if(action==='new-paylater-provider'){openModal('paylater-provider');return;}
+  if(action==='edit-paylater-provider'){openModal('paylater-provider',id);return;}
+  if(action==='delete-paylater-provider'){deletePlProvider(id);return;}
+  if(action==='pay-paylater-bill'){if(!data.accounts.length){navTo('accounts');return toast('Add an account before paying a bill.');}openModal('paylater-bill',id);return;}
   if(action==='new-goal'){openModal('goal');return;}
   if(action==='new-bill'){openModal('bill');return;}
   if(action==='edit-bill'){openModal('bill',id);return;}
@@ -62,7 +66,7 @@ async function handleAction(action,id,target){
   if(action==='sync-now'){syncStatus='pending';render();const synced=await pullCloud();toast(synced?'Cloud records are up to date.':'Unable to sync. Your saved copy and pending changes were kept.');return;}
   if(action==='clear-data'){
     if(!confirm('Permanently DELETE all financial records'+(auth?.access_token?' from this device AND your cloud account':' on this device')+'? This cannot be undone. Download a backup first.'))return;
-    const changes=[];for(const k of KINDS)for(const x of data[k])changes.push({kind:k,action:'delete',id:x.id});changes.push({kind:'settings',record:{...data.settings,demo:false,billSchedules:[],billSkippedOccurrences:{}}});mutate(changes);toast('All financial records cleared.');return;
+    const changes=[];for(const k of KINDS)for(const x of data[k])changes.push({kind:k,action:'delete',id:x.id});changes.push({kind:'settings',record:{...data.settings,demo:false,billSchedules:[],billSkippedOccurrences:{},payLaterProviders:[]}});mutate(changes);toast('All financial records cleared.');return;
   }
   if(action==='load-sample'){if(data.accounts.length||data.transactions.length)return toast('Sample data can only load into an empty tracker.');const sample=sampleData(),changes=[];for(const k of KINDS)for(const r of sample[k])changes.push({kind:k,record:r});changes.push({kind:'settings',record:sample.settings});mutate(changes);toast('Example entries loaded. These are NOT your actual finances.');return;}
 }
@@ -79,7 +83,7 @@ document.addEventListener('submit',async e=>{const f=e.target;if(!['entry-form',
     }}
   catch(err){toast(err.message||'Unable to save.');}finally{if(submit)submit.disabled=false;}
 });
-document.addEventListener('input',e=>{const el=e.target;if(el.closest('#quick-form')&&['quick-amount','quick-account','quick-type'].includes(el.id))refreshQuickBalance();if(el.id==='tx-search'){const start=el.selectionStart;txSearch=el.value;render();const newInput=document.getElementById('tx-search');if(newInput){newInput.focus();newInput.setSelectionRange(start,start);}return;}if(el.id==='field-startDate'||el.id==='field-duration'){const start=document.getElementById('field-startDate'),duration=document.getElementById('field-duration'),maturity=document.getElementById('field-maturityDate');if(start&&duration&&maturity&&duration.value!=='custom'&&start.value)maturity.value=addMonths(start.value,Number(duration.value));}});
+document.addEventListener('input',e=>{const el=e.target;if(modalKind==='debt'&&el.closest('#entry-form')){plRefreshPurchaseForm(el.id);}if(el.closest('#quick-form')&&['quick-amount','quick-account','quick-type'].includes(el.id))refreshQuickBalance();if(el.id==='tx-search'){const start=el.selectionStart;txSearch=el.value;render();const newInput=document.getElementById('tx-search');if(newInput){newInput.focus();newInput.setSelectionRange(start,start);}return;}if(el.id==='field-startDate'||el.id==='field-duration'){const start=document.getElementById('field-startDate'),duration=document.getElementById('field-duration'),maturity=document.getElementById('field-maturityDate');if(start&&duration&&maturity&&duration.value!=='custom'&&start.value)maturity.value=addMonths(start.value,Number(duration.value));}});
 document.addEventListener('change',async e=>{const el=e.target;
   if(el.id==='deduct-paylater-toggle'){mutate([{kind:'settings',record:{...data.settings,deductPayLaterFromUsable:el.checked}}]);toast(el.checked?'PayLater will be deducted from usable money.':'PayLater remains tracked, but is no longer deducted from usable money.');return;}
   if(el.id==='bill-filter'){billFilter=el.value;render();}
