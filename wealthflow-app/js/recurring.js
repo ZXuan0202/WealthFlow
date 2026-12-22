@@ -15,10 +15,39 @@ function billTxId(billId,day){let hex='';for(const seed of [0x811c9dc5,0x0100019
 const autoLogs=b=>!!b?.autoLog&&!b.paused&&!!byId('accounts',b.accountId);
 // Due dates that are scheduled to log themselves (today or later, from autoLogFrom on).
 const willAutoLog=(b,day)=>autoLogs(b)&&day>=(b.autoLogFrom||'9999-12-31');
+// Changing a bill's date or frequency moves every due date, so payments already made no
+// longer line up. Due dates up to coveredUntil count as handled: the last one paid or
+// skipped, plus half a cycle. A first due date after that is taken exactly as entered.
+const BILL_HALF_DAYS={weekly:3,monthly:15,quarterly:45,halfyear:91,yearly:182};
+const billCovered=(b,day)=>!!b.coveredUntil&&day<=b.coveredUntil;
+const billHandledDays=b=>[...paidBillOccurrences(b),...(billSkips()[b.id]||[])].sort();
+function coveredAfterReschedule(old,next){const last=billHandledDays(old).pop();if(!last||next.firstDueDate>last)return '';
+  const half=Math.min(BILL_HALF_DAYS[old.frequency]??999,BILL_HALF_DAYS[next.frequency]??999);return addDays(last,half===999?0:half);}
+// ---- The same payment recorded twice ----
+// A phone notification and a bill, Pay Later or manual entry can describe one payment.
+// Returns the entry already recorded for it, if there is one. Bill dates and bank dates
+// can differ by a few days; a manual entry is normally typed the same day.
+const HOUR=3600000;
+function recordedPayment(record,fromPhone){
+  const at=new Date(record.occurredAt).getTime(),sen=Math.round(Number(record.amount)*100);if(!(sen>0))return null;
+  return data.transactions.find(t=>{
+    if(t.id===record.id||t.type!==record.type||Math.round(Number(t.amount)*100)!==sen||(t.source==='phone')===fromPhone)return false;
+    const gap=Math.abs(new Date(t.occurredAt).getTime()-at);
+    if(t.type==='transfer')return t.accountId===record.accountId&&t.toAccountId===record.toAccountId&&gap<=6*HOUR;
+    if(fromPhone&&(t.billId||t.debtId||t.debtSplits))return gap<=72*HOUR;
+    return t.accountId===record.accountId&&gap<=(fromPhone?6:72)*HOUR;
+  })||null;
+}
+function confirmNotRecorded(tx){const hit=recordedPayment(tx,false);return !hit||confirm(`Your phone already recorded ${money(hit.amount)} from ${accName(hit.accountId)} on ${formatDate(hit.occurredAt)} (${hit.note||hit.category}). If this is the same payment, choose Cancel and delete that entry first, or it will count twice. Record it anyway?`);}
+// A payment added from the phone before the bill logged itself: same account and amount,
+// within three days, and naming the bill. It is linked to the bill instead of logged again.
+const BILL_WORDS=/^(bill|bills|plan|monthly|payment|subscription|auto|the|and|for|sdn|bhd)$/;
+function phonePaymentFor(entry,name,used){const words=String(name||'').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2&&!BILL_WORDS.test(w)),at=new Date(entry.billDue+'T12:00:00+08:00').getTime();
+  return data.transactions.find(t=>t.source==='phone'&&t.type==='expense'&&!t.billId&&!t.debtId&&!t.debtSplits&&!used.has(t.id)&&t.accountId===entry.accountId&&Math.round(Number(t.amount)*100)===Math.round(entry.amount*100)&&Math.abs(new Date(t.occurredAt).getTime()-at)<=84*HOUR&&words.some(w=>String(t.note||'').toLowerCase().includes(w)))||null;}
 // Expenses to create now: every unpaid, unskipped due date from autoLogFrom up to today.
 function autoBillEntries(now=today()){const out=[],skips=billSkips();
   for(const b of billSchedules()){if(!autoLogs(b)||!b.autoLogFrom)continue;const paid=paidBillOccurrences(b),skipped=new Set(skips[b.id]||[]);
-    for(let i=0;i<2400;i++){const day=billDate(b,i);if(!day||day>now)break;if(day<b.autoLogFrom||paid.has(day)||skipped.has(day))continue;
+    for(let i=0;i<2400;i++){const day=billDate(b,i);if(!day||day>now)break;if(day<b.autoLogFrom||paid.has(day)||skipped.has(day)||billCovered(b,day))continue;
       const id=billTxId(b.id,day);if(byId('transactions',id))continue;
       const at=Math.min(Date.now(),new Date(day+'T09:00:00+08:00').getTime());
       out.push({id,type:'expense',amount:round(Number(b.amount)||0),accountId:b.accountId,toAccountId:null,category:b.category||'Bills & Utilities',note:`Auto: ${b.name}`.slice(0,140),occurredAt:new Date(at).toISOString(),debtId:null,billId:b.id,billDue:day,autoLogged:true});}}
@@ -47,6 +76,9 @@ async function notifyBills(logged){if(!notifyOn())return;const seen=new Set(read
   for(const [title,body,tag] of fresh)await showNotice(title,body,tag);}
 // Runs after each successful cloud load, so it only works from fresh, complete data.
 function runBillChecks(){if(!auth?.access_token||booting||syncStatus!=='synced'||ops.length)return [];
-  const entries=autoBillEntries();
-  if(entries.length){mutate(entries.map(record=>({kind:'transactions',record})));toast(entries.length===1?`Bill logged automatically: ${entries[0].note.replace(/^Auto: /,'')} ${money(entries[0].amount)}.`:`${entries.length} bill payments logged automatically.`);}
+  const used=new Set(),entries=[],matched=[];
+  for(const e of autoBillEntries()){const hit=phonePaymentFor(e,billSchedules().find(b=>b.id===e.billId)?.name,used);if(hit){used.add(hit.id);matched.push({...hit,billId:e.billId,billDue:e.billDue,autoMatched:true});}else entries.push(e);}
+  if(entries.length||matched.length)mutate([...matched,...entries].map(record=>({kind:'transactions',record})));
+  if(matched.length)toast(`${matched.length} bill payment${matched.length===1?'':'s'} matched to ${matched.length===1?'an entry':'entries'} from your phone.`);
+  if(entries.length){toast(entries.length===1?`Bill logged automatically: ${entries[0].note.replace(/^Auto: /,'')} ${money(entries[0].amount)}.`:`${entries.length} bill payments logged automatically.`);}
   void notifyBills(entries);return entries;}

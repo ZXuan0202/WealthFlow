@@ -9,4 +9,4 @@ renderSettings=function(){const html=originalSettings();const isEmpty=!KINDS.som
 render();setInterval(()=>{const el=document.getElementById('live-clock');if(el)el.textContent=clockText();},15000);
 if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js').catch(()=>{}));
 if(location.hash.includes('access_token='))acceptAuthRedirect().then(done=>{if(!done){booting=false;render();}});
-else if(auth?.access_token){syncStatus='pending';booting=true;render();resumeCloud();}
+else if(auth?.access_token){syncStatus='pending';booting=!hasSavedRecords();render();resumeCloud();}

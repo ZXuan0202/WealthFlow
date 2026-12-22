@@ -66,7 +66,7 @@ async function handleAction(action,id,target){
   if(action==='sync-now'){syncStatus='pending';render();const synced=await pullCloud();toast(synced?'Cloud records are up to date.':'Unable to sync. Your saved copy and pending changes were kept.');return;}
   if(action==='clear-data'){
     if(!confirm('Permanently DELETE all financial records'+(auth?.access_token?' from this device AND your cloud account':' on this device')+'? This cannot be undone. Download a backup first.'))return;
-    const changes=[];for(const k of KINDS)for(const x of data[k])changes.push({kind:k,action:'delete',id:x.id});changes.push({kind:'settings',record:{...data.settings,demo:false,billSchedules:[],billSkippedOccurrences:{},payLaterProviders:[]}});mutate(changes);toast('All financial records cleared.');return;
+    const changes=[];for(const k of KINDS)for(const x of data[k])changes.push({kind:k,action:'delete',id:x.id});changes.push({kind:'settings',record:{...data.settings,demo:false,billSchedules:[],billSkippedOccurrences:{},payLaterProviders:[]},replace:true});mutate(changes);toast('All financial records cleared.');return;
   }
   if(action==='load-sample'){if(data.accounts.length||data.transactions.length)return toast('Sample data can only load into an empty tracker.');const sample=sampleData(),changes=[];for(const k of KINDS)for(const r of sample[k])changes.push({kind:k,record:r});changes.push({kind:'settings',record:sample.settings});mutate(changes);toast('Example entries loaded. These are NOT your actual finances.');return;}
 }
@@ -97,6 +97,6 @@ document.addEventListener('change',async e=>{const el=e.target;
   if(el.id==='import-file'&&el.files?.length){try{await importJSON(el.files[0]);}catch(err){toast(err.message||'Import failed.');}el.value='';}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalKind)closeModal();});
-window.addEventListener('online',()=>{if(auth?.access_token)void pullCloud();});
+window.addEventListener('online',()=>{if(auth?.access_token)void(resumePending?resumeCloud():pullCloud());});
 window.addEventListener('offline',()=>{if(auth?.access_token){syncStatus='error';render();}});
 window.addEventListener('beforeunload',()=>{persist();});

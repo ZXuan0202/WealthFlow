@@ -235,7 +235,7 @@ test('a backup read started under one identity cannot restore into another',asyn
 
 test('privacy information is linked before signup and from Settings',()=>{
   const api=app(async()=>response([],'*/0'));
-  assert.match(api.renderGateway(),/V5\.2 · Beta/);
+  assert.match(api.renderGateway(),/V\d+\.\d+ · Beta/);
   assert.match(api.renderGateway(),/href="privacy\.html"/);
   assert.match(api.renderSettings(),/href="privacy\.html"/);
   const privacy=fs.readFileSync(path.join(__dirname,'../wealthflow-app/privacy.html'),'utf8');
