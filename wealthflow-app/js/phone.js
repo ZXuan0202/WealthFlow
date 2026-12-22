@@ -52,6 +52,9 @@ function findCaptureDuplicates(list){
   if(!Capture?.findDuplicates)return{exact:[],similar:{}};
   return Capture.findDuplicates(list.map(c=>{const parsed=Capture.parseCapture(c);return{id:c.id,at:new Date(c.received_at).getTime(),message:c.message,amount:parsed.amount,type:parsed.type,party:parsed.party,sourceKey:captureKeyFor(c,parsed)};}));
 }
+// An entry in the ledger that already covers this phone item (bill, Pay Later or manual).
+const captureRecorded=(c,s)=>recordedPayment({type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId||null,occurredAt:c.received_at},true);
+const recordedNote=t=>`<div class="capture-repeat-note">${icon('info')}<span><strong>Already recorded?</strong> ${esc(t.note||t.category||'An entry')} for ${money(t.amount)} is in your transactions on ${formatDate(t.occurredAt)}. Dismiss this if it is the same payment, or it will count twice.</span></div>`;
 const captureRepeatOf=c=>{const first=captureRepeats[c.id];return first&&captures.some(x=>x.id===first)?first:'';};
 function transferNote(from,to){return from&&to?('Transfer: '+accName(from)+' → '+accName(to)).slice(0,140):'Transfer between my accounts';}
 // Pairs of phone items that look like one transfer between the user's own accounts:
@@ -60,7 +63,7 @@ function captureTransferPairs(){
   if(!Capture?.findTransferPairs)return [];
   const items=captures.filter(c=>!captureUnpaired.has(c.id)&&!captureDrafts[c.id]?.type&&!captureRepeatOf(c)).map(c=>{
     const parsed=Capture.parseCapture(c);
-    return{id:c.id,at:new Date(c.received_at).getTime(),amount:parsed.amount,type:parsed.type,sourceKey:captureKeyFor(c,parsed)};
+    return{id:c.id,at:new Date(c.received_at).getTime(),amount:parsed.failed?null:parsed.amount,type:parsed.type,sourceKey:captureKeyFor(c,parsed)};
   });
   return Capture.findTransferPairs(items).map(p=>({out:captures.find(c=>c.id===p.outId),in:captures.find(c=>c.id===p.inId)}));
 }
@@ -91,13 +94,13 @@ function captureFieldsHtml(key,s,withType=true){
 function phoneInbox(){
   if(!captures.length)return '';
   const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
-  const rows=captures.filter(c=>!paired.has(c.id)).map(c=>({c,s:captureSuggestion(c)}));
-  const pairRows=pairs.map(p=>({p,s:pairSuggestion(p)}));
-  const ready=rows.filter(r=>r.s.ready&&!captureRepeatOf(r.c)).length+pairRows.filter(r=>r.s.ready).length;
-  const pairHtml=pairRows.map(({p,s})=>{const lo=Capture.parseCapture(p.out),li=Capture.parseCapture(p.in);const key='pair-'+p.out.id;
-    return `<form class="capture-form capture-transfer" data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"><div class="capture-pair-head">${icon('arrow-left-right')}<span><strong>Looks like a transfer between your own accounts.</strong> ${money(lo.amount)} left ${esc(p.out.source||lo.sourceLabel||'one app')} and arrived in ${esc(p.in.source||li.sourceLabel||'another')}. Adding it as one transfer keeps it out of your spending and income.</span></div><div class="capture-pair-raw">${captureRawHtml(p.out,lo.sourceLabel,'<span class="tag">Money out</span>')}${captureRawHtml(p.in,li.sourceLabel,'<span class="tag">Money in</span>')}</div>${captureFieldsHtml(key,{...s,cats:[]},false)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add as transfer</button>${button('Not a transfer','capture-unpair','btn-light btn-sm',`data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"`)}</div></form>`;}).join('');
-  const rowHtml=rows.map(({c,s})=>{const repeat=captureRepeatOf(c);
-    return `<form class="capture-form${repeat?' capture-repeat':''}" data-id="${esc(c.id)}">${repeat?`<div class="capture-repeat-note">${icon('info')}<span><strong>Possible repeat.</strong> This looks like the same payment as the item from ${formatDate(captures.find(x=>x.id===repeat).received_at,true)}. Dismiss it if your phone sent it twice, or add it if you really paid twice.</span></div>`:''}${captureRawHtml(c,s.parsed.sourceLabel,repeat?'<span class="tag warn">Possible repeat</span>':s.ready?'':'<span class="tag warn">Check details</span>')}${captureFieldsHtml(c.id,s)}<div class="capture-actions">${repeat?button('Dismiss repeat','capture-dismiss','btn-primary btn-sm',`data-id="${esc(c.id)}"`)+`<button class="btn btn-light btn-sm" type="submit">${icon('check')} Add anyway</button>`:`<button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}`}</div></form>`;}).join('');
+  const rows=captures.filter(c=>!paired.has(c.id)).map(c=>{const s=captureSuggestion(c);return{c,s,already:captureRecorded(c,s)};});
+  const pairRows=pairs.map(p=>{const s=pairSuggestion(p);return{p,s,already:captureRecorded(p.out,s)};});
+  const ready=rows.filter(r=>r.s.ready&&!r.already&&!captureRepeatOf(r.c)).length+pairRows.filter(r=>r.s.ready&&!r.already).length;
+  const pairHtml=pairRows.map(({p,s,already})=>{const lo=Capture.parseCapture(p.out),li=Capture.parseCapture(p.in);const key='pair-'+p.out.id;
+    return `<form class="capture-form capture-transfer${already?' capture-repeat':''}" data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}">${already?recordedNote(already):''}<div class="capture-pair-head">${icon('arrow-left-right')}<span><strong>Looks like a transfer between your own accounts.</strong> ${money(lo.amount)} left ${esc(p.out.source||lo.sourceLabel||'one app')} and arrived in ${esc(p.in.source||li.sourceLabel||'another')}. Adding it as one transfer keeps it out of your spending and income.</span></div><div class="capture-pair-raw">${captureRawHtml(p.out,lo.sourceLabel,'<span class="tag">Money out</span>')}${captureRawHtml(p.in,li.sourceLabel,'<span class="tag">Money in</span>')}</div>${captureFieldsHtml(key,{...s,cats:[]},false)}<div class="capture-actions"><button class="btn btn-primary btn-sm" type="submit">${icon('check')} ${already?'Add anyway':'Add as transfer'}</button>${already?button('Dismiss both','capture-dismiss','btn-light btn-sm',`data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"`):''}${button('Not a transfer','capture-unpair','btn-light btn-sm',`data-id="${esc(p.out.id)}" data-pair="${esc(p.in.id)}"`)}</div></form>`;}).join('');
+  const rowHtml=rows.map(({c,s,already})=>{const repeat=captureRepeatOf(c),flagged=repeat||already;
+    return `<form class="capture-form${flagged?' capture-repeat':''}" data-id="${esc(c.id)}">${repeat?`<div class="capture-repeat-note">${icon('info')}<span><strong>Possible repeat.</strong> This looks like the same payment as the item from ${formatDate(captures.find(x=>x.id===repeat).received_at,true)}. Dismiss it if your phone sent it twice, or add it if you really paid twice.</span></div>`:already?recordedNote(already):''}${captureRawHtml(c,s.parsed.sourceLabel,repeat?'<span class="tag warn">Possible repeat</span>':already?'<span class="tag warn">Already recorded?</span>':s.parsed.failed?'<span class="tag warn">May not have gone through</span>':s.ready?'':'<span class="tag warn">Check details</span>')}${captureFieldsHtml(c.id,s)}<div class="capture-actions">${flagged?button(repeat?'Dismiss repeat':'Dismiss','capture-dismiss','btn-primary btn-sm',`data-id="${esc(c.id)}"`)+`<button class="btn btn-light btn-sm" type="submit">${icon('check')} Add anyway</button>`:`<button class="btn btn-primary btn-sm" type="submit">${icon('check')} Add</button>${button('Dismiss','capture-dismiss','btn-light btn-sm',`data-id="${esc(c.id)}"`)}`}</div></form>`;}).join('');
   return `<section class="quick-entry phone-inbox" aria-label="Transactions from your phone"><div class="quick-heading"><div><div class="quick-kicker">📲 FROM YOUR PHONE</div><h2>${rows.length+pairRows.length} to review</h2><p>Check the amount, account and category, then add. Nothing counts until you press Add. Your choices of account and category are remembered for next time.</p></div>${ready>1?button(icon('check')+' Add all '+ready+' ready','capture-add-all','btn-primary btn-sm'):''}</div><div class="capture-list">${pairHtml}${rowHtml}</div></section>`;
 }
 async function loadCaptures(force=false){
@@ -166,19 +169,22 @@ function saveCapture(f){
   if(f.dataset.pair&&!pair)throw Error('This phone item was already handled.');
   const record=captureRecord(c,Object.fromEntries(new FormData(f)),pair);
   if(isPossibleDuplicate(record)&&!confirm('A similar transaction was recorded within the last two minutes. Add anyway?'))return;
+  // Cards already marked "Already recorded?" have an explicit Add anyway button.
+  const already=f.classList.contains('capture-repeat')?null:recordedPayment(record,true);
+  if(already&&!confirm(`${already.note||already.category} for ${money(already.amount)} is already in your transactions on ${formatDate(already.occurredAt)}. Add this as well?`))return;
   addCaptures([{c,record,pair,party:pair?'':captureSuggestion(c).parsed.party}]);
   toast(record.type==='transfer'?'Transfer added from your phone.':'Added from your phone.');
 }
 async function handleCaptureAction(action,id,target){
   if(action==='capture-unpair'){captureUnpaired.add(id);const other=target?.closest?.('[data-pair]')?.dataset.pair;if(other)captureUnpaired.add(other);delete captureDrafts['pair:'+id];render();return;}
-  if(action==='capture-dismiss'){if(await removeCapture(id)){toast('Phone item dismissed.');render();}return;}
+  if(action==='capture-dismiss'){const other=target?.closest?.('[data-action]')?.dataset.pair;if(await removeCapture(id)&&(!other||await removeCapture(other))){toast('Phone item dismissed.');render();}return;}
   if(action==='capture-add-all'){
     const items=[];let skipped=0;
     const pairs=captureTransferPairs(),paired=new Set(pairs.flatMap(p=>[p.out.id,p.in.id]));
-    for(const p of pairs){const s=pairSuggestion(p);if(!s.ready)continue;const record=captureRecord(p.out,s,p.in);if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c:p.out,pair:p.in,record,party:''});}
+    for(const p of pairs){const s=pairSuggestion(p);if(!s.ready)continue;const record=captureRecord(p.out,s,p.in);if(isPossibleDuplicate(record)||recordedPayment(record,true)){skipped++;continue;}items.push({c:p.out,pair:p.in,record,party:''});}
     let repeats=0;
-    for(const c of captures){if(paired.has(c.id))continue;if(captureRepeatOf(c)){repeats++;continue;}const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
-    if(!items.length)return toast(repeats?'Only possible repeats are left. Check each item.':'Nothing is ready to add. Check each item.');
+    for(const c of captures){if(paired.has(c.id))continue;if(captureRepeatOf(c)){repeats++;continue;}const s=captureSuggestion(c);if(!s.ready)continue;const record=captureRecord(c,{type:s.type,amount:s.amount,accountId:s.accountId,toAccountId:s.toAccountId,category:s.category,note:s.note});if(isPossibleDuplicate(record)||recordedPayment(record,true)){skipped++;continue;}items.push({c,record,party:s.parsed.party});}
+    if(!items.length)return toast(repeats||skipped?'Only possible repeats are left. Check each item.':'Nothing is ready to add. Check each item.');
     addCaptures(items);toast(`Added ${items.length} phone ${items.length===1?'item':'items'}.`+(skipped+repeats?` ${skipped+repeats} possible duplicate(s) left for you to check.`:''));return;
   }
   if(action==='capture-create-key'){

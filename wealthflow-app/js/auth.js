@@ -8,12 +8,20 @@ function saveAuth(payload){
   if(auth?.user?.id!==next.user.id)changeIdentity(next);else auth=next;
   writeAuthStorage();
 }
-async function refreshAuth(){
-  if(!auth?.refresh_token)throw Error('Your session has expired. Sign in again.');
+// A refresh token works once, so requests that need a new session share one refresh.
+let refreshTask=null;
+function refreshAuth(){
+  if(refreshTask?.epoch===accountEpoch)return refreshTask.promise;
+  const task={epoch:accountEpoch,promise:null};refreshTask=task;
+  task.promise=renewSession().finally(()=>{if(refreshTask===task)refreshTask=null;});
+  return task.promise;
+}
+async function renewSession(){
+  if(!auth?.refresh_token)throw cloudError('Your session has expired. Sign in again.',0,{sessionEnded:true});
   const epoch=accountEpoch, id=auth.user.id, token=auth.refresh_token;
   const payload=await cloudFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:token})},false);
   if(epoch!==accountEpoch||auth?.user?.id!==id||auth?.refresh_token!==token)throw Error('Session changed while refreshing.');
-  if(payload.user?.id!==id)throw Error('Session identity changed. Sign in again.');
+  if(payload.user?.id!==id)throw cloudError('Session identity changed. Sign in again.',0,{sessionEnded:true});
   saveAuth(payload);return auth;
 }
 async function signIn(values){

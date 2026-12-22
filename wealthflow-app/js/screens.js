@@ -18,7 +18,7 @@ function topbar(){const label=NAV.find(n=>n[0]===view)?.[1]||'Overview';const is
 function renderGateway(){
   const siteSetup=!cloudReady();
   return `<div class="auth-layout"><main class="auth-card" aria-label="WealthFlow account access">
-    <div class="auth-brand"><span class="auth-logo">↗</span><strong>WealthFlow</strong><span class="auth-version">V5.6 · Beta</span></div>
+    <div class="auth-brand"><span class="auth-logo">↗</span><strong>WealthFlow</strong><span class="auth-version">V5.7 · Beta</span></div>
     <div class="auth-eyebrow">YOUR OWN PRIVATE MONEY SPACE</div>
     <h1>${siteSetup?'Set up your website':'Welcome to WealthFlow'}</h1>
     <p class="auth-intro">${siteSetup?'The site owner needs to add a Supabase project URL and public publishable key to <code>cloud-config.js</code>, then redeploy this folder. No private bank details are required.':'Track your spending, accounts, savings, investments and bills. Each person starts with an empty workspace, separate from everyone else.'}</p>
@@ -69,7 +69,7 @@ function billDate(b,i){const d=b.firstDueDate;if(!/^\d{4}-\d{2}-\d{2}$/.test(d||
 function paidBillOccurrences(b){return new Set(data.transactions.filter(t=>t.type==='expense'&&t.billId===b.id&&t.billDue).map(t=>t.billDue));}
 function nextBillDue(b){if(b.paused)return null;
   const paid=paidBillOccurrences(b),skipped=new Set(billSkips()[b.id]||[]);
-  for(let i=0;i<2400;i++){const day=billDate(b,i);if(!day)return null;if(!paid.has(day)&&!skipped.has(day))return {day,days:diffDays(day,today())};}
+  for(let i=0;i<2400;i++){const day=billDate(b,i);if(!day)return null;if(!paid.has(day)&&!skipped.has(day)&&!billCovered(b,day))return {day,days:diffDays(day,today())};}
   return null;
 }
 function dueBills(){return billSchedules().filter(b=>!b.paused).map(b=>({...b,next:nextBillDue(b)})).filter(b=>b.next).sort((a,b)=>a.next.day.localeCompare(b.next.day));}
@@ -82,10 +82,14 @@ function renderBills(){const list=billSchedules(),upcoming=dueBills(),soon=upcom
 function saveBill(v){const id=editingId||uid(),existing=billSchedules().find(b=>b.id===id),name=(v.name||'').trim();if(!name||name.length>90)throw Error('Please enter a name (up to 90 characters).');if(!billTypes.some(x=>x[0]===v.type))throw Error('Choose a valid item type.');if(!billIntervals.some(x=>x[0]===v.frequency))throw Error('Choose a repeat schedule.');if(!/^\d{4}-\d{2}-\d{2}$/.test(v.firstDueDate||'')||isNaN(Date.parse(v.firstDueDate+'T12:00:00+08:00')))throw Error('Choose a valid first due date.');const amount=requirePositive(v.amount);if(v.accountId&&!byId('accounts',v.accountId))throw Error('Choose an existing account or leave the account empty.');const b={...existing,id,name,type:v.type,amount,frequency:v.frequency,firstDueDate:v.firstDueDate,accountId:v.accountId||null,category:(v.category||'Bills & Utilities'),notes:(v.notes||'').trim().slice(0,180),paused:v.paused==='on',remindDays:REMIND_CHOICES.some(x=>String(x[0])===String(v.remindDays))?Number(v.remindDays):3,autoLog:v.autoLog==='on'};
   if(b.autoLog&&!b.accountId)throw Error('Choose a default payment account so automatic payments know where the money comes from.');
   if(b.autoLog)b.autoLogFrom=existing?.autoLog&&existing.autoLogFrom&&!(existing.paused&&!b.paused)?existing.autoLogFrom:today();else delete b.autoLogFrom;
-  if(existing&&data.transactions.some(t=>t.billId===id)&&(existing.firstDueDate!==b.firstDueDate||existing.frequency!==b.frequency)&&!confirm('Changing the original due date or frequency can change how past payments match this schedule. Continue?'))return;
+  if(existing&&(existing.firstDueDate!==b.firstDueDate||existing.frequency!==b.frequency)&&billHandledDays(existing).length){
+    const until=coveredAfterReschedule(existing,b);if(until)b.coveredUntil=until;else delete b.coveredUntil;
+    const next=nextBillDue(b);
+    if(!confirm(`Payments already recorded for ${b.name} stay as they are. ${next?`The next due date will be ${prettyDay(next.day)}. If that is not right, choose Cancel and set "First / next due date" to the exact date you want.`:'No further due dates will be scheduled.'}`))return;
+  }
   const schedules=billSchedules(),index=schedules.findIndex(x=>x.id===id);if(index>=0)schedules[index]=b;else schedules.push(b);mutate([{kind:'settings',record:{...data.settings,billSchedules:schedules}}]);closeModal();toast(b.autoLog?(existing?'Schedule updated. Payments will log automatically.':'Schedule added. Payments will log automatically from today.'):(existing?'Schedule updated.':'Schedule added. No money deducted.'));
 }
-function saveBillPayment(v){const b=billSchedules().find(b=>b.id===v.billId),next=b&&nextBillDue(b);if(!b||!next||b.paused)throw Error('This item no longer has an active unpaid due date.');if(v.billDue!==next.day)throw Error('Due date changed. Reopen the payment form.');if(!byId('accounts',v.accountId))throw Error('Choose an account to pay from.');const amount=requirePositive(v.amount);const occurredAt=toIso(v.occurredAt);const tx={id:uid(),type:'expense',amount,accountId:v.accountId,toAccountId:null,category:b.category||'Bills & Utilities',note:(v.note||`Payment: ${b.name}`).trim().slice(0,140),occurredAt,debtId:null,billId:b.id,billDue:next.day};if(data.transactions.some(t=>t.type==='expense'&&t.billId===b.id&&t.billDue===next.day))throw Error('This due date was already recorded as paid.');mutate([{kind:'transactions',record:tx}]);closeModal();toast(`Payment recorded: ${money(amount)}. Next due date updated.`);
+function saveBillPayment(v){const b=billSchedules().find(b=>b.id===v.billId),next=b&&nextBillDue(b);if(!b||!next||b.paused)throw Error('This item no longer has an active unpaid due date.');if(v.billDue!==next.day)throw Error('Due date changed. Reopen the payment form.');if(!byId('accounts',v.accountId))throw Error('Choose an account to pay from.');const amount=requirePositive(v.amount);const occurredAt=toIso(v.occurredAt);const tx={id:uid(),type:'expense',amount,accountId:v.accountId,toAccountId:null,category:b.category||'Bills & Utilities',note:(v.note||`Payment: ${b.name}`).trim().slice(0,140),occurredAt,debtId:null,billId:b.id,billDue:next.day};if(data.transactions.some(t=>t.type==='expense'&&t.billId===b.id&&t.billDue===next.day))throw Error('This due date was already recorded as paid.');if(!confirmNotRecorded(tx))return;mutate([{kind:'transactions',record:tx}]);closeModal();toast(`Payment recorded: ${money(amount)}. Next due date updated.`);
 }
 function bottomSummary(){const monthly=totals(monthTx(viewMonth)).expense,budget=Number(data.settings.monthlyBudget)||0,p=budget?Math.round(monthly/budget*100):0;return `<div class="bottom-grid"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">Monthly Spending Budget</h2><div class="panel-sub">${esc(monthLabel(viewMonth))}</div></div><button class="panel-link" data-nav="settings">Edit budget ${icon('chevron-right','small-ico')}</button></div><div class="card-pair"><strong style="font-size:18px;color:#2c3851">${money(monthly)}</strong><span>of ${money(budget)} budget</span></div><div class="progress ${p<95?'green':''}"><span style="width:${Math.min(p,100)}%"></span></div><div class="card-footer"><span>${p}% of monthly budget used</span><span class="${p>100?'negative':'positive'}">${p>100?'Over by '+money(monthly-budget):money(Math.max(0,budget-monthly))+' left'}</span></div></section>${plOverviewPanel()}</div>`;}
 function accountSmall(a){const b=balances()[a.id]||0;return `<div class="account-small"><div class="account-badge" style="background:${a.color||'#f1efff'}">${iconAccount(a.type)}</div><div class="account-small-info"><strong>${esc(a.name)}</strong><span>${labelAccount(a.type)}</span></div><strong class="account-small-amount">${money(b)}</strong></div>`;}
@@ -152,9 +156,10 @@ function modalMarkup(prefill={}){
 }
 function mutate(changes){
   if(!auth?.access_token)throw Error('Sign in before making changes.');
-  for(const change of changes){const {kind,record,id,action}=change;if(kind==='settings'){if(action==='delete')continue;data.settings=record;}else if(action==='delete'){data[kind]=data[kind].filter(x=>x.id!==id);}else{const index=data[kind].findIndex(x=>x.id===record.id);if(index<0)data[kind].push(record);else data[kind][index]=record;}}
+  const queued=[];
+  for(const change of changes){const {kind,record,id,action}=change;if(kind==='settings'&&action!=='delete'){queued.push({...change,base:data.settings});data.settings=record;continue;}queued.push(change);if(kind==='settings')continue;if(action==='delete'){data[kind]=data[kind].filter(x=>x.id!==id);}else{const index=data[kind].findIndex(x=>x.id===record.id);if(index<0)data[kind].push(record);else data[kind][index]=record;}}
   localRevision++;
-  ops.push(...changes.map(c=>({...c,user_id:auth.user.id})));
+  ops.push(...queued.map(c=>({...c,user_id:auth.user.id})));
   persist();storeQueue();syncStatus='pending';syncError='';render();
   void pullCloud();
 }
@@ -171,6 +176,7 @@ function saveForm(form){const values=Object.fromEntries(new FormData(form).entri
     if(existing?.debtSplits){if(type!=='expense'||Math.abs(amount-Number(existing.amount))>.001)throw Error('This is a Pay Later bill payment. To change its amount, delete it and pay the bill again.');record.category='Debt repayment';}
     if(record.debtId){const d=byId('debts',record.debtId);const prior=existing?.debtId===record.debtId?existing.amount:0;if(d&&amount>owed(d)+prior+.001)throw Error('This payment exceeds the remaining pay-later balance.');}
     if(isPossibleDuplicate(record,old)&&!confirm('A similar transaction was recorded within the last two minutes. Save anyway?'))return;
+    if(!old&&record.debtId&&!confirmNotRecorded(record))return;
     if(type!=='expense'){delete record.billId;delete record.billDue;}
     changes=[{kind:'transactions',record}];
   }else if(kind==='reconcile'){
@@ -191,7 +197,7 @@ function saveForm(form){const values=Object.fromEntries(new FormData(form).entri
 function handleDelete(kind,id){const record=byId(kind,id);if(!record)return;
   if(kind==='accounts'&&(data.transactions.some(t=>t.accountId===id||t.toAccountId===id)||data.investments.some(i=>i.accountId===id)||data.goals.some(g=>g.accountId===id)))return toast('This account is in use. Remove linked entries before deleting it.');
   if(kind==='debts'&&data.transactions.some(t=>debtPaidBy(t,id)>0))return toast('This purchase has payments linked to it. Delete those payments first.');
-  const autoBill=kind==='transactions'&&record.autoLogged&&record.billId&&record.billDue&&billSchedules().some(b=>b.id===record.billId);
+  const autoBill=kind==='transactions'&&(record.autoLogged||record.autoMatched)&&record.billId&&record.billDue&&billSchedules().some(b=>b.id===record.billId);
   if(autoBill){if(!confirm(`Delete this automatic bill payment? The ${prettyDay(record.billDue)} due date will be marked as skipped so it is not logged again.`))return;const map={...billSkips()};map[record.billId]=[...new Set([...(map[record.billId]||[]),record.billDue])];mutate([{kind,action:'delete',id},{kind:'settings',record:{...data.settings,billSkippedOccurrences:map}}]);toast('Payment removed and due date skipped.');return;}
   if(!confirm(`Delete this ${kind.slice(0,-1)}? This cannot be undone.`))return;
   mutate([{kind,action:'delete',id}]);toast('Record removed.');
@@ -215,7 +221,7 @@ async function importJSON(file){
     for(const next of imported[k])changes.push({kind:k,record:next});
   }
   if(data.settings.id!==imported.settings.id)changes.push({kind:'settings',action:'delete',id:data.settings.id});
-  changes.push({kind:'settings',record:imported.settings});
+  changes.push({kind:'settings',record:imported.settings,replace:true});
   mutate(changes);
   const synced=await pullCloud();
   if(epoch===accountEpoch)toast(synced?'Backup restored and synced.':'Backup restored on this device. Cloud sync needs attention.');

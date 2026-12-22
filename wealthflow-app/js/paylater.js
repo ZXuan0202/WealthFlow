@@ -176,5 +176,6 @@ function savePlBill(values){
   if(!byId('accounts',values.accountId))throw Error('Choose the account you paid from.');
   const amount=requirePositive(values.amount),splits=plAllocate(name,amount,/^\d{4}-\d{2}$/.test(values.billMonth||'')?values.billMonth:plCurrentMonth(p));
   const tx={id:uid(),type:'expense',amount,accountId:values.accountId,toAccountId:null,category:'Debt repayment',note:`Pay Later bill: ${name}`.slice(0,140),occurredAt:toIso(values.occurredAt),debtId:null,debtSplits:splits,payLaterProvider:name};
+  if(!confirmNotRecorded(tx))return;
   mutate([{kind:'transactions',record:tx}]);closeModal();toast(`Paid ${money(amount)} to ${name}. ${plOwed(name)>0?money(plOwed(name))+' left to pay.':'All paid off!'}`);
 }

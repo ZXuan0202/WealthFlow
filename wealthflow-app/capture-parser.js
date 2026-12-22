@@ -7,8 +7,18 @@
   const AMOUNT=/(?:RM|MYR)\s?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)/gi;
   const BALANCE_BEFORE=/(?:bal(?:ance)?|baki|available|limit|had)\W{0,3}(?:\w+\W{1,3}){0,2}$/i;
   // Words that mean money came IN, or went OUT. The earliest match in the text wins.
-  const INCOME=/\b(received|receive|credited|deposit(?:ed)?|refund(?:ed)?|cashback|cash back|incoming|sent you|transferred to you|top[- ]?up received|salary|gaji|terima|diterima|masuk|dikreditkan|kredit)\b/i;
+  const INCOME=/\b(received|receive|credited|deposit(?:ed)?|refund(?:ed)?|cashback|cash back|incoming|sent you|transferred to you|top[- ]?up received|salary|gaji|terima(?!\s+kasih)|diterima|masuk|dikreditkan|kredit)\b/i;
   const EXPENSE=/\b(you(?:'ve| have)? transferred|paid|pay|payment|spent|spend|debited|deducted|purchase[ds]?|charged|withdrawn|withdrawal|sent|transfer(?:red)? to|duitnow to|card transaction|transaction at|txn at|bayar|bayaran|dibayar|pembelian|ditolak|pengeluaran)\b/i;
+  // The payment did not happen. In Malay "ditolak dari(pada)" means deducted from; on its
+  // own "ditolak" usually means rejected.
+  const FAILED=/\b(declined|unsuccessful|not successful|failed|rejected|cancelled|canceled|could not be (?:completed|processed)|insufficient (?:balance|funds?)|gagal|tidak berjaya|dibatalkan|ditolak(?!\s+(?:dari|daripada|from)\b))\b/i;
+  // "Payment received", "DuitNow payment of RM80 received": money in, although the first
+  // word sounds like money out. Must stay in one sentence, not name a recipient first, and
+  // not be a shop confirming that it received the user's payment.
+  const PAYMENT_IN=/\b(?:payments?|transfers?|duitnow|funds?|money|bayaran|pindahan)\b(?:(?![.!?]\s|\b(?:to|kepada|paid|sent|debited|has)\b).){0,40}?\b(?:received|diterima)\b(?!\s+(?:by|oleh)\b)/i;
+  const PAYMENT_ACK=/\b(?:your (?:\w+ )?payment|bayaran anda|thank you|thanks|terima kasih)\b/i;
+  // "Spend RM50 and get RM5 cashback" is an advert, not a payment.
+  const PROMO=/\b(?:spend|belanja)\b.{0,60}\b(?:get|earn|win|enjoy|dapat|menang)\b/i;
   // Known apps. Package names and labels are guesses; matching is by substring.
   const SOURCES=[
     [/maybank|mae\b|m2u|maybank2u/i,'Maybank'],
@@ -60,6 +70,9 @@
   }
   function direction(text){
     const i=text.search(INCOME),e=text.search(EXPENSE);
+    if(FAILED.test(text)||PROMO.test(text))return {type:i>=0&&(e<0||i<e)?'income':'expense',sure:false};
+    if(/\breceived your (?:\w+ )?payment\b/i.test(text))return {type:'expense',sure:true};
+    if(PAYMENT_IN.test(text)&&!PAYMENT_ACK.test(text))return {type:'income',sure:true};
     if(i<0&&e<0)return {type:'expense',sure:false};
     if(i<0)return {type:'expense',sure:true};
     if(e<0)return {type:'income',sure:true};
@@ -69,7 +82,7 @@
     const after=amount?text.slice(amount.end):text;
     const before=amount?text.slice(0,amount.index):'';
     const words=type==='income'?'from|daripada|by|oleh':'at|to|@|kepada|di|for merchant|merchant';
-    const re=new RegExp('(?:^|\\s)(?:'+words+')\\s*:?\\s+["\']?([A-Za-z0-9][A-Za-z0-9&\'.()\\-* /]{1,48}?)["\']?(?=\\s+(?:on|for|via|using|with|ref|reference|at|from|to|dated|dgn|pada|untuk|was|is|has|have|approved|successful|succeeded|completed|declined|berjaya|telah)\\b|\\s*[.,;!:|]|\\s+\\d{1,2}[/-]|$)','i');
+    const re=new RegExp('(?:^|\\s)(?:'+words+')\\s*:?\\s+["\']?([A-Za-z0-9][A-Za-z0-9&\'.()\\-* /]{1,48}?)["\']?(?=\\s+(?:on|for|via|using|with|ref|reference|at|from|to|dated|dgn|pada|untuk|was|is|has|have|approved|successful|succeeded|completed|declined|failed|unsuccessful|rejected|cancelled|gagal|ditolak|berjaya|telah)\\b|\\s*[.,;!:|]|\\s+\\d{1,2}[/-]|$)','i');
     let m=after.match(re)||before.match(re)||text.match(re);
     if(!m){const merchant=text.match(/merchant\s*:?\s*([A-Za-z0-9][A-Za-z0-9&'.\- *]{1,40})/i);if(merchant)m=merchant;}
     if(!m)return '';
@@ -98,6 +111,7 @@
       category,
       sourceLabel:sourceLabel(source)||sourceLabel(text),
       confident:!!(amount&&dir.sure),
+      failed:FAILED.test(text),
       note:(party?(dir.type==='income'?'From ':'')+party:(source||'Phone notification')).slice(0,140)
     };
   }
