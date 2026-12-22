@@ -54,9 +54,37 @@ function autoBillEntries(now=today()){const out=[],skips=billSkips();
   return out.filter(t=>t.amount>0);}
 // Bills inside their reminder window (or overdue), soonest first.
 function billReminders(){return dueBills().filter(b=>b.next.days<=remindDays(b));}
+// Pay Later bills due within 3 days, plus anything overdue, in the same shape as a bill reminder.
+function payLaterReminders(){const now=today();
+  return plProviderList().map(p=>{const bill=plBill(p,now),soon=bill.amount>0&&diffDays(bill.day,now)<=3;if(!soon&&!bill.overdue)return null;
+    const day=bill.overdue?plPurchases(p.name).filter(d=>owed(d)>0).map(d=>nextDue(d).day).sort()[0]:bill.day;
+    return {payLater:true,id:p.name,name:`${p.name} bill`,amount:soon?bill.amount:bill.overdue,next:{day,days:diffDays(day,now)}};}).filter(Boolean);}
+const allReminders=()=>[...billReminders(),...payLaterReminders()].sort((a,b)=>a.next.day.localeCompare(b.next.day));
+// ---- Bills still to come before payday ----
+// settings.payday is a day of the month. Not set means the 1st, so bills to the end of
+// this month count. 0 means the user chose not to subtract bills.
+const paydayDay=()=>{const n=Number(data.settings?.payday??1);return Number.isInteger(n)&&n>=0&&n<=31?n:1;};
+function nextPayday(now=today()){const dueDay=paydayDay();if(!dueDay)return '';const m=now.slice(0,7),day=plBillDay({dueDay},m);return day>now?day:plBillDay({dueDay},shiftMonth(m,1));}
+// Unpaid bills due before `until`. A bill counts one overdue date at most: older gaps are
+// usually payments nobody recorded. Bills paid from an account that is not included in
+// usable money, and bills the phone already recorded, are left out.
+function comingBills(until,withPayLater,now=today()){const out=[],skips=billSkips(),used=new Set();
+  for(const b of billSchedules()){const account=byId('accounts',b.accountId),amount=round(Number(b.amount)||0);if(b.paused||!(amount>0)||(account&&!isUsableAccount(account)))continue;
+    const paid=paidBillOccurrences(b),skipped=new Set(skips[b.id]||[]),ahead=[];let late='';
+    for(let i=0;i<2400;i++){const day=billDate(b,i);if(!day||day>=until)break;if(paid.has(day)||skipped.has(day)||billCovered(b,day))continue;
+      const hit=phonePaymentFor({billDue:day,accountId:b.accountId,amount},b.name,used);if(hit){used.add(hit.id);continue;}
+      if(day<now)late=day;else ahead.push(day);}
+    for(const day of late?[late,...ahead]:ahead)out.push({name:b.name,day,amount,overdue:day<now});}
+  if(withPayLater)for(const p of plProviderList()){const bill=plBill(p,now),name=`${p.name} bill`;
+    if(bill.day<until){if(bill.amount>0)out.push({name,day:bill.day,amount:bill.amount,overdue:bill.overdue>0});}
+    else if(bill.overdue>0)out.push({name,day:bill.day,amount:bill.overdue,overdue:true});
+    for(const x of bill.upcoming)if(x.day<until&&x.amount>0)out.push({name,day:x.day,amount:x.amount,overdue:false});}
+  return out.sort((a,b)=>a.day.localeCompare(b.day));}
+function comingBillsHtml(info){const n=info.coming.length,chosen=paydayDay();
+  return `${n?`<details class="coming-bills"><summary>${n} bill${n!==1?'s':''} still to pay</summary>${info.coming.map(x=>`<div><span>${esc(x.name)}<small>${x.overdue?'Overdue':prettyDay(x.day)}</small></span><b>${money(x.amount)}</b></div>`).join('')}</details>`:''}<label class="payday-row" for="payday-select"><span>My payday (day of the month)</span><select class="form-input" id="payday-select">${Array.from({length:31},(_,i)=>i+1).map(d=>`<option value="${d}" ${d===chosen?'selected':''}>${d}</option>`).join('')}<option value="0" ${chosen===0?'selected':''}>Don't subtract bills</option></select></label>`;}
 function dueText(next){return next.days<0?`Overdue by ${-next.days} day${next.days!==-1?'s':''}`:next.days===0?'Due today':next.days===1?'Due tomorrow':`Due in ${next.days} days`;}
-function billReminderPanel(){const list=billReminders();if(!list.length)return '';
-  return `<section class="panel bill-reminders" aria-label="Bills to pay"><div class="panel-head"><div><h2 class="panel-title">${icon('calendar','small-ico')} Bills to pay</h2><div class="panel-sub">Due soon or overdue · ${list.length} item${list.length!==1?'s':''}</div></div><button class="panel-link" data-nav="bills">All bills ${icon('chevron-right','small-ico')}</button></div>${list.map(b=>{const status=dueStatus(b.next),auto=willAutoLog(b,b.next.day);return `<div class="reminder-row"><div class="reminder-info"><strong>${esc(b.name)}</strong><span>${money(b.amount)} · ${prettyDay(b.next.day)}${auto?` · logs itself from ${esc(accName(b.accountId))}`:''}</span></div><span class="mini-status ${status[1]}">${dueText(b.next)}</span><div class="reminder-actions">${auto?`<span class="auto-chip">${icon('refresh','small-ico')} Automatic</span>`:`${button('Record payment','pay-bill','btn-primary btn-sm',`data-id="${esc(b.id)}"`)}${button('Skip','skip-bill','btn-light btn-sm',`data-id="${esc(b.id)}"`)}`}</div></div>`;}).join('')}</section>`;}
+function billReminderPanel(){const list=allReminders();if(!list.length)return '';
+  return `<section class="panel bill-reminders" aria-label="Bills to pay"><div class="panel-head"><div><h2 class="panel-title">${icon('calendar','small-ico')} Bills to pay</h2><div class="panel-sub">Due soon or overdue · ${list.length} item${list.length!==1?'s':''}</div></div><button class="panel-link" data-nav="bills">All bills ${icon('chevron-right','small-ico')}</button></div>${list.map(b=>{const status=dueStatus(b.next),auto=!b.payLater&&willAutoLog(b,b.next.day);return `<div class="reminder-row"><div class="reminder-info"><strong>${esc(b.name)}</strong><span>${money(b.amount)} · ${prettyDay(b.next.day)}${auto?` · logs itself from ${esc(accName(b.accountId))}`:''}</span></div><span class="mini-status ${status[1]}">${dueText(b.next)}</span><div class="reminder-actions">${b.payLater?button('Pay bill','pay-paylater-bill','btn-primary btn-sm',`data-id="${esc(b.id)}"`):auto?`<span class="auto-chip">${icon('refresh','small-ico')} Automatic</span>`:`${button('Record payment','pay-bill','btn-primary btn-sm',`data-id="${esc(b.id)}"`)}${button('Skip','skip-bill','btn-light btn-sm',`data-id="${esc(b.id)}"`)}`}</div></div>`;}).join('')}</section>`;}
 
 // Phone / desktop notifications. Permission is per device, so the choice is kept on this device only.
 const notifyKey=()=>'wealthflow_bill_notify_v1_'+(userId()||'none');
@@ -64,14 +92,14 @@ const notifiedKey=()=>'wealthflow_bill_notified_v1_'+(userId()||'none');
 const notifySupported=()=>typeof Notification!=='undefined';
 const notifyOn=()=>notifySupported()&&Notification.permission==='granted'&&localStorage.getItem(notifyKey())==='true';
 function billNotifySettings(){const supported=notifySupported(),on=notifyOn(),denied=supported&&Notification.permission==='denied';
-  return `<section class="setting-block"><h3>Bill reminders</h3><p>Bills due soon show at the top of Overview. You can also get a notification on this device when a bill is due or logs itself. Notifications arrive when WealthFlow is opened or running; it does not wake a closed app.</p>${!supported?`<div class="info-strip">${icon('info')} This browser cannot show notifications.</div>`:denied?`<div class="info-strip">${icon('info')} Notifications are blocked for this site. Allow them in your browser's site settings.</div>`:on?`<div class="settings-actions"><span class="mini-status">On for this device</span>${button('Turn off','bill-notify-off','btn-light')}</div>`:button(icon('calendar')+' Turn on notifications','bill-notify-on','btn-ghost')}</section>`;}
+  return `<section class="setting-block"><h3>Bill reminders</h3><p>Bills and Pay Later bills due soon show at the top of Overview. You can also get a notification on this device when a bill is due or logs itself. Notifications arrive when WealthFlow is opened or running; it does not wake a closed app.</p>${!supported?`<div class="info-strip">${icon('info')} This browser cannot show notifications.</div>`:denied?`<div class="info-strip">${icon('info')} Notifications are blocked for this site. Allow them in your browser's site settings.</div>`:on?`<div class="settings-actions"><span class="mini-status">On for this device</span>${button('Turn off','bill-notify-off','btn-light')}</div>`:button(icon('calendar')+' Turn on notifications','bill-notify-on','btn-ghost')}</section>`;}
 async function enableBillNotify(){if(!notifySupported())return toast('This browser cannot show notifications.');const result=await Notification.requestPermission();if(result!=='granted'){render();return toast('Notifications were not allowed.');}localStorage.setItem(notifyKey(),'true');render();toast('Bill reminders will notify you on this device.');void notifyBills([]);}
 function disableBillNotify(){localStorage.removeItem(notifyKey());render();toast('Bill notifications turned off on this device.');}
 async function showNotice(title,body,tag){try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg){await reg.showNotification(title,{body,tag,icon:'icons/icon-192.png',badge:'icons/icon-192.png'});return;}new Notification(title,{body,tag,icon:'icons/icon-192.png'});}catch{}}
 // Each reminder is sent once per device: once when it enters its window, once on the due date.
 async function notifyBills(logged){if(!notifyOn())return;const seen=new Set(read(notifiedKey(),[])),fresh=[];
   for(const t of logged){const key='auto|'+t.id;if(!seen.has(key)){seen.add(key);fresh.push(['Bill logged: '+t.note.replace(/^Auto: /,''),`${money(t.amount)} recorded from ${accName(t.accountId)} for ${prettyDay(t.billDue)}.`,key]);}}
-  for(const b of billReminders()){if(willAutoLog(b,b.next.day)&&b.next.days>0)continue;const key=`${b.id}|${b.next.day}|${b.next.days<=0?'due':'soon'}`;if(seen.has(key))continue;seen.add(key);fresh.push([`${b.name}: ${dueText(b.next).toLowerCase()}`,`${money(b.amount)} due ${prettyDay(b.next.day)}.`,key]);}
+  for(const b of allReminders()){if(!b.payLater&&willAutoLog(b,b.next.day)&&b.next.days>0)continue;const key=`${b.id}|${b.next.day}|${b.next.days<=0?'due':'soon'}`;if(seen.has(key))continue;seen.add(key);fresh.push([`${b.name}: ${dueText(b.next).toLowerCase()}`,`${money(b.amount)} due ${prettyDay(b.next.day)}.`,key]);}
   localStorage.setItem(notifiedKey(),JSON.stringify([...seen].slice(-300)));
   for(const [title,body,tag] of fresh)await showNotice(title,body,tag);}
 // Runs after each successful cloud load, so it only works from fresh, complete data.

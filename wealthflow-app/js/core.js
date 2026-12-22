@@ -161,8 +161,10 @@ function moneyAvailable(){
   const sourceTotal=round(rows.reduce((sum,row)=>sum+row.balance,0));
   const reserve=round(rows.reduce((sum,row)=>sum+row.reserve,0));
   const debt=totalDebt(), deductPayLater=data.settings?.deductPayLaterFromUsable===true;
-  const net=round(sourceTotal-reserve-(deductPayLater?debt:0));
-  return {rows,sourceTotal,reserve,debt,deductPayLater,net,unapplied:round(unapplied),requested:round(requested),chartTotal:round(rows.reduce((sum,row)=>sum+row.free,0))};
+  // With all PayLater debt deducted, its monthly bills are already covered.
+  const payday=nextPayday(),coming=payday?comingBills(payday,!deductPayLater):[],comingTotal=round(coming.reduce((sum,x)=>sum+x.amount,0));
+  const net=round(sourceTotal-reserve-(deductPayLater?debt:0)-comingTotal);
+  return {rows,sourceTotal,reserve,debt,deductPayLater,payday,coming,comingTotal,net,unapplied:round(unapplied),requested:round(requested),chartTotal:round(rows.reduce((sum,row)=>sum+row.free,0))};
 }
 function availablePanel(){
   const info=moneyAvailable();const pieRows=info.rows.filter(x=>x.free>0).sort((a,b)=>b.free-a.free);
@@ -182,9 +184,11 @@ function availablePanel(){
           <div><span>Included account balances</span><b>${money(info.sourceTotal)}</b></div>
           <div><span>Reserved for savings goals</span><b>− ${money(info.reserve)}</b></div>
           <div><span>${info.deductPayLater?'Outstanding PayLater deducted':'Outstanding PayLater (tracked separately)'}</span><b>${info.deductPayLater?'− ':''}${money(info.debt)}</b></div>
+          ${info.payday?`<div><span>Bills due before ${prettyDay(info.payday)}</span><b>− ${money(info.comingTotal)}</b></div>`:''}
         </div>
+        ${comingBillsHtml(info)}
         <label class="check-row paylater-toggle"><input type="checkbox" id="deduct-paylater-toggle" ${info.deductPayLater?'checked':''}><span>Subtract outstanding PayLater from Money You Can Use</span></label>
-        <p class="paylater-explainer">${info.deductPayLater?'PayLater is subtracted from this estimate.':'PayLater is not deducted from this estimate.'} Your debt is still tracked under Pay Later and deducted when calculating net wealth.</p>
+        <p class="paylater-explainer">${info.deductPayLater?'PayLater is subtracted from this estimate.':info.payday?'Only PayLater bills due before your payday are subtracted.':'PayLater is not deducted from this estimate.'} Your debt is still tracked under Pay Later and deducted when calculating net wealth.</p>
         <div class="usable-chart-note">Investments are excluded. Pie slices show positive balances from selected accounts after savings reservations.${info.deductPayLater?' PayLater is deducted from the headline, not the pie slices.':''} Overdrafts reduce the headline but have no positive slice.</div>
       </div>
       <div class="usable-visual">${donut}<div class="available-legend">${legend||'<span class="mini-empty">Choose a cash, bank or e-wallet account to start.</span>'}</div></div>

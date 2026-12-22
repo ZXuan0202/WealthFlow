@@ -1,4 +1,4 @@
-const CACHE = 'wealthflow-static-v5-7-beta';
+const CACHE = 'wealthflow-static-v5-8-beta';
 const ASSETS = ['./', './index.html', './privacy.html', './styles.css', './capture-parser.js', './js/core.js', './js/screens.js', './js/months.js', './js/recurring.js', './js/paylater.js', './js/sync.js', './js/auth.js', './js/events.js', './js/phone.js', './js/main.js', './cloud-config.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));

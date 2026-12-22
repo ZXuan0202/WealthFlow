@@ -181,6 +181,6 @@ test('reminders show bills inside their reminder window, and Overview lists them
     bill({id:'late',name:'Phone',autoLog:false,firstDueDate:'2026-12-01',frequency:'once'})
   ]}});
   assert.deepEqual(plain(api.billReminders()).map(b=>b.id),['late','soon','week']);
-  const html=api.renderOverview();
+  const html=api.renderOverview().split('class="quick-entry"')[0]; // the Bills to pay panel only
   assert.match(html,/Bills to pay/);assert.match(html,/Overdue by 9 days/);assert.match(html,/Due in 2 days/);assert.doesNotMatch(html,/Gym/);
 });
