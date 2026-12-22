@@ -18,7 +18,7 @@ function topbar(){const label=NAV.find(n=>n[0]===view)?.[1]||'Overview';const is
 function renderGateway(){
   const siteSetup=!cloudReady();
   return `<div class="auth-layout"><main class="auth-card" aria-label="WealthFlow account access">
-    <div class="auth-brand"><span class="auth-logo">↗</span><strong>WealthFlow</strong><span class="auth-version">V5.7 · Beta</span></div>
+    <div class="auth-brand"><span class="auth-logo">↗</span><strong>WealthFlow</strong><span class="auth-version">V5.8 · Beta</span></div>
     <div class="auth-eyebrow">YOUR OWN PRIVATE MONEY SPACE</div>
     <h1>${siteSetup?'Set up your website':'Welcome to WealthFlow'}</h1>
     <p class="auth-intro">${siteSetup?'The site owner needs to add a Supabase project URL and public publishable key to <code>cloud-config.js</code>, then redeploy this folder. No private bank details are required.':'Track your spending, accounts, savings, investments and bills. Each person starts with an empty workspace, separate from everyone else.'}</p>
